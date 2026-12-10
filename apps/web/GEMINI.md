@@ -15,7 +15,7 @@ This document serves as the dedicated engineering manual and AI coding agent ins
 - **AI Content Studio**: Interactive Gemini prompt studio for platform-specific captions, hashtags, and media previews (`/dashboard/ai-studio`).
 - **Publishing Calendar & Pipeline**: Calendar view for delayed publication jobs managed by BullMQ (`/dashboard/calendar`).
 - **Asset Library**: High-capacity media browser streaming assets directly from Google Drive (`/dashboard/assets`).
-- **Account & Social Integrations**: OAuth connection dashboards for LinkedIn, X (Twitter), Instagram/Meta, and YouTube (`/dashboard/integrations`).
+- **Account & Social Integrations**: OAuth connection dashboards for LinkedIn, X (Twitter), Instagram/Meta, YouTube, and Google Drive (`/dashboard/integrations` via `modular/integrations`).
 - **Settings & User Preferences**: Dedicated panel for profile details, credentials, and app preferences (`/dashboard/settings`).
 
 ---
@@ -55,6 +55,20 @@ apps/web/
 │   │   ├── types/                    # Auth contract & form types
 │   │   ├── utils/                    # Regex validators and error mappers
 │   │   └── index.ts                  # Public module barrel export
+│   ├── ai-studio/                    # AI Studio workbench & multi-post module
+│   │   ├── api/                      # Axios client for POST /api/ai-content/generate
+│   │   ├── components/               # PostComposerSection, PlatformPostDialog, ToneDnaCard, AiConversationSection, AiStudioView
+│   │   ├── hooks/                    # Single-flight useGenerateAiContentMutation & useLatestAiContentResult
+│   │   ├── schemas/                  # Zod v4 platform-specific multi-post & payload schemas
+│   │   ├── types/                    # AI Studio contracts & multi-post draft types
+│   │   └── index.ts
+│   ├── integrations/                 # Social & Google Drive OAuth integrations module
+│   │   ├── api/                      # Axios client for /api/social/* (including Google Drive)
+│   │   ├── components/               # IntegrationsView, IntegrationsHeader, PlatformCard, PlatformBrandIcon, DisconnectDialog
+│   │   ├── constants/                # SUPPORTED_SOCIAL_PLATFORMS metadata
+│   │   ├── hooks/                    # useIntegrations, useConnectSocial, useSocialAccountsQuery, useDisconnectSocialMutation
+│   │   ├── types/                    # ConnectedSocialAccount, SupportedPlatformId
+│   │   └── index.ts
 │   └── dashboard/                    # Dashboard feature domain module
 │       ├── components/               # Dashboard layout components
 │       │   ├── sidebar/              # Tightly coupled sidebar subcomponents
@@ -92,7 +106,6 @@ apps/web/
 │   ├── query.ts                      # QueryClient configuration & cache invalidation
 │   └── utils.ts                      # Shared cn() class-merging helper
 ├── public/                           # Static public assets
-│   ├── aayeshol-logo.png             # Official brand logo glyph (used in side nav)
 │   ├── application-side-nav.jpg      # Official UI/UX reference design for dashboard side nav
 │   └── favicon.ico                   # Browser tab icon
 ├── .agents/skills/                   # Curated frontend AI agent skills

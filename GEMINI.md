@@ -9,7 +9,7 @@ This document serves as the primary repository-wide engineering manual and AI co
 **Aayeshol v2** is an advanced, AI-powered, multi-platform social media management and scheduling SaaS. Its mission is to automate and streamline the repetitive workflows involved in daily social media publishing:
 
 - **Authentication**: Advanced 2-step OTP flow (Registration, Login, Password Reset) using short-lived JWT access tokens (8m), HTTP-only cookie-based refresh tokens (7h), UUIDv4 challenge IDs, and Redis-backed session caching with PostgreSQL fallback. Enforces strict regex validation for credentials.
-- **Social Integrations**: Secure linking of social accounts (LinkedIn, X / Twitter, Meta / Instagram, YouTube) via isolated OAuth/API adapter strategies.
+- **Social & Media Integrations**: Secure linking of external accounts (LinkedIn, X / Twitter, Meta / Instagram, YouTube, and Google Drive) via isolated Passport OAuth 2.0 / PKCE strategies (`apps/api/src/social`).
 - **Media Ingestion**: Google Drive integration acting as a high-capacity media source, streaming large image and video assets directly to background workers without overloading memory.
 - **AI Content Assistant**: Integration with the Gemini API to generate platform-tailored post captions, hashtags, and titles from user prompts.
 - **Publishing & Scheduling**: Direct immediate publishing or delayed scheduling via BullMQ and Redis.

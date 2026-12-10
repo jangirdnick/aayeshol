@@ -68,23 +68,14 @@ export const OAUTH_SCOPES = {
   X_TWITTER: ['tweet.read', 'tweet.write', 'users.read', 'media.write', 'offline.access'],
 
   /**
-   * Instagram Graph API & Basic Display Scopes:
-   * - instagram_basic: Read user profile and media
-   * - instagram_content_publish: Publish and schedule single photos, carousels, videos, and reels
-   * - instagram_manage_comments: Read, post, and delete comments on published posts
-   * - instagram_manage_insights: Read post performance metrics
-   * - pages_show_list: Access Facebook pages connected to Instagram Professional accounts
-   * - pages_read_engagement: Read page engagement metrics
-   * - user_profile & user_media: Legacy/Basic Display fallback for media retrieval
+   * Instagram API with Instagram Login Scopes:
+   * - instagram_business_basic: Read user profile, username, account type, and media
+   * - instagram_business_content_publish: Publish and schedule single photos, carousels, videos, and reels
+   * - instagram_business_manage_comments: Read, post, and delete comments on published posts
    */
   INSTAGRAM: [
-    'instagram_basic',
-    'instagram_content_publish',
-    'instagram_manage_comments',
-    'instagram_manage_insights',
-    'pages_show_list',
-    'pages_read_engagement',
-    'user_profile',
-    'user_media',
+    'instagram_business_basic',
+    'instagram_business_content_publish',
+    'instagram_business_manage_comments',
   ],
 } as const;

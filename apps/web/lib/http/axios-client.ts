@@ -102,7 +102,7 @@ export function createApiClient(options: CreateApiClientOptions = {}): AxiosInst
 
   const instance = axios.create({
     baseURL,
-    timeout: options.timeout ?? 15000,
+    timeout: options.timeout ?? 25000,
     withCredentials: options.withCredentials ?? true,
     headers: {
       'Content-Type': 'application/json',

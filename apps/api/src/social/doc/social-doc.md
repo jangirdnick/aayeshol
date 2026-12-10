@@ -91,12 +91,12 @@ apps/api/src/social/
 ├── dto/
 │   └── social.dto.ts             # OAuth callback query validation & params DTOs
 ├── guards/
-│   ├── youtube-oauth.guard.ts    # YouTube initiate guard & callback guard
+│   ├── youtube-oauth.guard.ts    # YouTube + Google Drive initiate guard & callback guard
 │   ├── linkedin-oauth.guard.ts   # LinkedIn initiate guard & callback guard
 │   ├── x-oauth.guard.ts          # X initiate guard & callback guard
 │   └── instagram-oauth.guard.ts  # Instagram initiate guard & callback guard
 ├── strategies/
-│   ├── youtube.strategy.ts       # Google OAuth 2.0 strategy for YouTube
+│   ├── youtube.strategy.ts       # Google OAuth 2.0 strategy for YouTube + Google Drive
 │   ├── linkedin.strategy.ts      # LinkedIn OAuth 2.0 strategy
 │   ├── x.strategy.ts             # Twitter API v2 OAuth 2.0 PKCE strategy
 │   └── instagram.strategy.ts     # Instagram Graph API strategy
@@ -123,11 +123,11 @@ apps/api/src/social/
   - **YouTube & Google Drive (Google OAuth 2.0):**
     - `youtube`, `youtube.force-ssl`: Full video & channel management (read, write, update, delete videos).
     - `youtube.upload`, `youtube.readonly`: Direct video uploading and channel metrics.
-    - `drive.readonly`, `drive.file`: Read, fetch, select, and stream media files from user's Google Drive for automated post attachments.
+    - `drive.readonly`, `drive.file`: Read, fetch, select, and stream media files from user's Google Drive for automated post attachments (authorized via `/api/social/youtube`).
     - `userinfo.profile`, `userinfo.email`: Channel identity & email.
   - **LinkedIn:** `openid`, `profile`, `email`, `w_member_social` (Create, edit, and delete member posts), `r_member_social` (Read member posts and analytics).
   - **X (Twitter):** `tweet.read`, `tweet.write` (Create and delete tweets), `users.read`, `media.write` (Upload media/images/videos for tweets), `offline.access` (Persistent background refresh tokens).
-  - **Instagram:** `instagram_basic`, `instagram_content_publish` (Create & publish posts, reels, carousels), `instagram_manage_comments` (Read & delete comments), `instagram_manage_insights`, `pages_show_list`, `pages_read_engagement`, `user_profile`, `user_media`.
+  - **Instagram:** `instagram_business_basic` (User profile & media metadata), `instagram_business_content_publish` (Create & publish photos, reels, carousels), `instagram_business_manage_comments` (Read & delete comments).
 
 ### 2. `crypto.util.ts` (AES-256-GCM Symmetric Encryption)
 
@@ -196,8 +196,10 @@ Database schema me clearly defined hai:
   `InstagramStrategy` base `passport-oauth2` strategy ko extend karke modern Meta Instagram Graph API endpoints target karta hai:
   - Authorization URL: `https://api.instagram.com/oauth/authorize`
   - Token Exchange: `https://api.instagram.com/oauth/access_token`
+  - Long-Lived Token Exchange: `https://graph.instagram.com/access_token?grant_type=ig_exchange_token`
   - Profile Endpoint: `https://graph.instagram.com/me?fields=id,username,account_type`
-  - Scopes: `user_profile, user_media`.
+  - Scope separator: `,` (comma-separated, mandatory for Instagram OAuth)
+  - Scopes: `instagram_business_basic, instagram_business_content_publish, instagram_business_manage_comments`.
 
 ### 5. Guards Architecture (Initiate vs. Callback)
 

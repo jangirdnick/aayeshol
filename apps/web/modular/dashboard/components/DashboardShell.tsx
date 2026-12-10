@@ -53,7 +53,7 @@ export function DashboardShell({ children }: DashboardShellProps) {
         >
           {/* Backdrop overlay */}
           <div
-            className="fixed inset-0 bg-black/60 backdrop-blur-xs transition-opacity animate-in fade-in-0 duration-200"
+            className="fixed inset-0 bg-black/75 transition-opacity animate-in fade-in-0 duration-150"
             onClick={() => setIsMobileOpen(false)}
             aria-hidden="true"
           />
@@ -73,7 +73,7 @@ export function DashboardShell({ children }: DashboardShellProps) {
       {/* Main Content Area */}
       <div className="flex flex-1 flex-col min-w-0 overflow-y-auto">
         {/* Mobile Header Bar */}
-        <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-border bg-background/80 px-1 backdrop-blur-md md:hidden">
+        <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-border bg-background px-1 md:hidden">
           <div className="flex items-center gap-3">
             <Button
               variant="ghost"
@@ -87,7 +87,7 @@ export function DashboardShell({ children }: DashboardShellProps) {
             <Link href="/dashboard" className="flex items-center gap-2">
               <div className="relative size-7 shrink-0 overflow-hidden rounded-md ring-1 ring-border/80">
                 <Image
-                  src="/aayeshol-logo.png"
+                  src="https://ik.imagekit.io/ey4pcsgfy/logo/aayeshol.webp"
                   alt="Aayeshol Logo"
                   width={28}
                   height={28}

@@ -38,3 +38,32 @@ export function extractZodErrors<T>(
 
   return errors;
 }
+
+/**
+ * Formats API/auth errors for safe, user-friendly UI display.
+ * Strips raw stack traces or file paths and surfaces the HTTP status/error code when available.
+ */
+export function formatAuthErrorMessage(error: unknown): string {
+  if (!error) {
+    return 'An unexpected error occurred. Please try again.';
+  }
+
+  const rawMessage = error instanceof Error ? error.message : String(error);
+  const status =
+    typeof error === 'object' && error !== null && 'status' in error
+      ? Number((error as { status?: unknown }).status)
+      : undefined;
+
+  // Defensive guard: never expose raw Prisma invocations or filesystem paths in the UI
+  if (rawMessage.includes('Invalid `this.prisma') || rawMessage.includes('/Users/')) {
+    const codeMatch = rawMessage.match(/\((P\d{4})\)/);
+    const code = codeMatch?.[1] ?? 'DB_ERROR';
+    return `Unable to reach the database server. Please try again in a moment. (Code: ${code})`;
+  }
+
+  if (status && !rawMessage.includes('(Code:') && !rawMessage.includes(`(${status})`)) {
+    return `${rawMessage} (Status: ${status})`;
+  }
+
+  return rawMessage;
+}

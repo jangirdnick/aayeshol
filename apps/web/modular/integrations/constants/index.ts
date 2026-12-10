@@ -41,14 +41,14 @@ export const SUPPORTED_SOCIAL_PLATFORMS: SocialPlatformConfig[] = [
   },
   {
     id: 'YOUTUBE',
-    name: 'YouTube',
-    category: 'Video & Shorts',
+    name: 'YouTube & Google Drive',
+    category: 'Video, Shorts & Media',
     description:
-      'Automate YouTube video uploads and 60-second vertical Shorts directly from Google Drive media sources with custom tags and descriptions.',
+      'Connect Google once to automate YouTube videos/Shorts and stream high-resolution images and videos directly from your Google Drive library.',
     capabilities: [
       'YouTube Shorts',
       'Long-form Video',
-      'Custom Thumbnails',
+      'Google Drive Media',
       'Visibility Scheduling',
     ],
     docsUrl: 'https://developers.google.com/youtube/v3',

@@ -115,7 +115,7 @@ export default function PrivacyPolicyPage() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
           {/* Sticky Left Sidebar: Table of Contents */}
           <aside className="hidden lg:block lg:col-span-4 xl:col-span-3 print:hidden">
-            <div className="sticky top-24 rounded-lg border border-border/60 bg-card/40 p-4 backdrop-blur-xs">
+            <div className="sticky top-24 rounded-lg border border-border/60 bg-card p-4">
               <TableOfContents items={TOC_ITEMS} title="Policy Sections" />
 
               <div className="mt-6 border-t border-border/50 pt-4 space-y-3">

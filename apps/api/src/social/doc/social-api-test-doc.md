@@ -49,18 +49,18 @@ Authorization: Bearer <AAYESHOL_JWT_ACCESS_TOKEN>
 
 ## 3. Endpoints Matrix
 
-| Action                      | Method   | URL Path                         | Auth Required                | Success Response / Behavior                                  |
-| :-------------------------- | :------- | :------------------------------- | :--------------------------- | :----------------------------------------------------------- |
-| **YouTube Connect**         | `GET`    | `/api/social/youtube`            | **Yes (Bearer JWT)**         | `302 Redirect` to Google Consent Screen                      |
-| **YouTube Callback**        | `GET`    | `/api/social/youtube/callback`   | **Public (State Protected)** | `302 Redirect` to Frontend `/settings/connections` (or JSON) |
-| **LinkedIn Connect**        | `GET`    | `/api/social/linkedin`           | **Yes (Bearer JWT)**         | `302 Redirect` to LinkedIn Consent Screen                    |
-| **LinkedIn Callback**       | `GET`    | `/api/social/linkedin/callback`  | **Public (State Protected)** | `302 Redirect` to Frontend `/settings/connections` (or JSON) |
-| **X (Twitter) Connect**     | `GET`    | `/api/social/x`                  | **Yes (Bearer JWT)**         | `302 Redirect` to X v2 PKCE Consent Screen                   |
-| **X Callback**              | `GET`    | `/api/social/x/callback`         | **Public (State Protected)** | `302 Redirect` to Frontend `/settings/connections` (or JSON) |
-| **Instagram Connect**       | `GET`    | `/api/social/instagram`          | **Yes (Bearer JWT)**         | `302 Redirect` to Instagram Consent Screen                   |
-| **Instagram Callback**      | `GET`    | `/api/social/instagram/callback` | **Public (State Protected)** | `302 Redirect` to Frontend `/settings/connections` (or JSON) |
-| **List Connected Accounts** | `GET`    | `/api/social/accounts`           | **Yes (Bearer JWT)**         | `200 OK` JSON with connected accounts                        |
-| **Disconnect Account**      | `DELETE` | `/api/social/accounts/:id`       | **Yes (Bearer JWT)**         | `200 OK` JSON confirmation                                   |
+| Action                       | Method   | URL Path                         | Auth Required                | Success Response / Behavior                                    |
+| :--------------------------- | :------- | :------------------------------- | :--------------------------- | :------------------------------------------------------------- |
+| **YouTube & Drive Connect**  | `GET`    | `/api/social/youtube`            | **Yes (Bearer JWT)**         | `302 Redirect` to Google Consent Screen (YouTube + Drive)      |
+| **YouTube & Drive Callback** | `GET`    | `/api/social/youtube/callback`   | **Public (State Protected)** | `302 Redirect` to Frontend `/dashboard/integrations` (or JSON) |
+| **LinkedIn Connect**         | `GET`    | `/api/social/linkedin`           | **Yes (Bearer JWT)**         | `302 Redirect` to LinkedIn Consent Screen                      |
+| **LinkedIn Callback**        | `GET`    | `/api/social/linkedin/callback`  | **Public (State Protected)** | `302 Redirect` to Frontend `/settings/connections` (or JSON)   |
+| **X (Twitter) Connect**      | `GET`    | `/api/social/x`                  | **Yes (Bearer JWT)**         | `302 Redirect` to X v2 PKCE Consent Screen                     |
+| **X Callback**               | `GET`    | `/api/social/x/callback`         | **Public (State Protected)** | `302 Redirect` to Frontend `/settings/connections` (or JSON)   |
+| **Instagram Connect**        | `GET`    | `/api/social/instagram`          | **Yes (Bearer JWT)**         | `302 Redirect` to Instagram Consent Screen                     |
+| **Instagram Callback**       | `GET`    | `/api/social/instagram/callback` | **Public (State Protected)** | `302 Redirect` to Frontend `/settings/connections` (or JSON)   |
+| **List Connected Accounts**  | `GET`    | `/api/social/accounts`           | **Yes (Bearer JWT)**         | `200 OK` JSON with connected accounts                          |
+| **Disconnect Account**       | `DELETE` | `/api/social/accounts/:id`       | **Yes (Bearer JWT)**         | `200 OK` JSON confirmation                                     |
 
 ---
 

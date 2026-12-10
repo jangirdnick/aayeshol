@@ -5,9 +5,14 @@ import type { SupportedPlatformId } from '../types';
 interface PlatformBrandIconProps {
   platform: SupportedPlatformId;
   className?: string;
+  showDriveIcon?: boolean;
 }
 
-export function PlatformBrandIcon({ platform, className }: PlatformBrandIconProps) {
+export function PlatformBrandIcon({
+  platform,
+  className,
+  showDriveIcon = false,
+}: PlatformBrandIconProps) {
   switch (platform) {
     case 'LINKEDIN':
       return (
@@ -52,16 +57,46 @@ export function PlatformBrandIcon({ platform, className }: PlatformBrandIconProp
       );
 
     case 'YOUTUBE':
+      if (!showDriveIcon) {
+        return (
+          <div
+            className={cn(
+              'flex size-10 shrink-0 items-center justify-center rounded-lg bg-gradient-to-tr from-[#cc0000] to-[#FF0000] text-white shadow-xs',
+              className,
+            )}
+          >
+            <svg className="size-5 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z" />
+            </svg>
+          </div>
+        );
+      }
+
       return (
         <div
-          className={cn(
-            'flex size-10 shrink-0 items-center justify-center rounded-lg bg-gradient-to-tr from-[#cc0000] to-[#FF0000] text-white shadow-xs',
-            className,
-          )}
+          className="relative flex items-center shrink-0"
+          title="YouTube & Google Drive (Connected via Google OAuth)"
         >
-          <svg className="size-5 fill-current" viewBox="0 0 24 24" aria-hidden="true">
-            <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z" />
-          </svg>
+          <div
+            className={cn(
+              'relative z-10 flex size-10 shrink-0 items-center justify-center rounded-lg bg-gradient-to-tr from-[#cc0000] to-[#FF0000] text-white shadow-xs ring-2 ring-card',
+              className,
+            )}
+          >
+            <svg className="size-5 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M23.498 6.186a3.016 3.016 0 0 0-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 0 0 .502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 0 0 2.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 0 0 2.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z" />
+            </svg>
+          </div>
+          <div
+            className={cn(
+              '-ml-2.5 flex size-10 shrink-0 items-center justify-center rounded-lg bg-gradient-to-tr from-[#0F9D58] via-[#4285F4] to-[#F4B400] text-white shadow-xs ring-2 ring-card',
+              className,
+            )}
+          >
+            <svg className="size-4.5 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M7.71 3.5 1.15 15l3.43 6 6.55-11.5L7.71 3.5Zm8.58 0h-6.86l6.56 11.5h6.86L16.29 3.5ZM9.36 16l-3.43 5.5h13.71L23.07 16H9.36Z" />
+            </svg>
+          </div>
         </div>
       );
 

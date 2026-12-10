@@ -45,6 +45,9 @@ export const queryKeys = {
     all: ['media'] as const,
     driveFiles: (folderId?: string) =>
       [...queryKeys.media.all, 'drive', folderId ?? 'root'] as const,
+    driveSearch: (filters?: Record<string, unknown>) =>
+      [...queryKeys.media.all, 'drive-files', filters ?? {}] as const,
+    drivePreview: (fileId: string) => [...queryKeys.media.all, 'drive-preview', fileId] as const,
   },
 
   /** Analytics and publication metrics */
@@ -52,5 +55,12 @@ export const queryKeys = {
     all: ['analytics'] as const,
     overview: (timeRange?: string) =>
       [...queryKeys.analytics.all, 'overview', timeRange ?? '30d'] as const,
+  },
+
+  /** AI Studio content generation & scheduling */
+  aiStudio: {
+    all: ['ai-studio'] as const,
+    generate: () => [...queryKeys.aiStudio.all, 'generate'] as const,
+    lastResult: () => [...queryKeys.aiStudio.all, 'last-result'] as const,
   },
 } as const;

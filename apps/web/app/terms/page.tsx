@@ -117,7 +117,7 @@ export default function TermsOfServicePage() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
           {/* Sticky Left Sidebar: Table of Contents */}
           <aside className="hidden lg:block lg:col-span-4 xl:col-span-3 print:hidden">
-            <div className="sticky top-24 rounded-lg border border-border/60 bg-card/40 p-4 backdrop-blur-xs">
+            <div className="sticky top-24 rounded-lg border border-border/60 bg-card p-4">
               <TableOfContents items={TOC_ITEMS} title="Agreement Sections" />
 
               <div className="mt-6 border-t border-border/50 pt-4">
@@ -143,7 +143,7 @@ export default function TermsOfServicePage() {
           {/* Main Terms Content */}
           <article className="lg:col-span-8 xl:col-span-9 space-y-12 leading-relaxed text-sm text-foreground/90">
             {/* Executive Summary Card */}
-            <Card className="border-border/60 bg-muted/20 p-5 sm:p-6 backdrop-blur-xs">
+            <Card className="border-border/60 bg-muted/20 p-5 sm:p-6">
               <div className="flex items-start gap-3.5">
                 <div className="rounded-md bg-blue-500/10 p-2 text-blue-500">
                   <FileText className="size-5" />
