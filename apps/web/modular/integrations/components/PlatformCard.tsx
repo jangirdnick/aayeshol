@@ -116,6 +116,7 @@ export function PlatformCard({
           <div className="flex items-center gap-3 min-w-0">
             <PlatformBrandIcon
               platform={platform.id}
+              showDriveIcon
               className="size-10 rounded-lg shadow-2xs shrink-0"
             />
             <div className="flex flex-col min-w-0">

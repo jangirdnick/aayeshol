@@ -1,25 +1,27 @@
-import type { ApiResponse, ApiSuccessResponse, ApiErrorResponse } from '@aayeshol/types';
+import type {
+  ApiResponse,
+  ApiSuccessResponse,
+  ApiErrorResponse,
+  SupportedPlatformId,
+  BackendPlatform,
+  ConnectedSocialAccount,
+  OAuthCallbackStatus,
+} from '@aayeshol/types';
 
-export type SupportedPlatformId = 'LINKEDIN' | 'X_TWITTER' | 'INSTAGRAM' | 'YOUTUBE';
+export const SUPPORTED_PLATFORM_IDS = [
+  'LINKEDIN',
+  'X_TWITTER',
+  'INSTAGRAM',
+  'YOUTUBE',
+] as const satisfies readonly SupportedPlatformId[];
 
-export type BackendPlatform = 'LINKEDIN' | 'X_TWITTER' | 'THREADS' | 'INSTAGRAM' | 'YOUTUBE';
-
-/**
- * Public response contract for a connected social account returned from the backend (GET /api/social/accounts).
- * Sensitive OAuth tokens are strictly omitted by the backend for security.
- */
-export interface ConnectedSocialAccount {
-  id: string;
-  provider: BackendPlatform;
-  providerId: string;
-  name: string | null;
-  email: string | null;
-  avatar: string | null;
-  createdAt: string;
-  updatedAt: string;
-  hasRefreshToken: boolean;
-  tokenExpiresAt: string | null;
-}
+export const BACKEND_PLATFORMS = [
+  'LINKEDIN',
+  'X_TWITTER',
+  'THREADS',
+  'INSTAGRAM',
+  'YOUTUBE',
+] as const satisfies readonly BackendPlatform[];
 
 /**
  * UI-level normalized model for a connected profile bound to a platform card.
@@ -52,4 +54,12 @@ export interface SocialPlatformConfig {
 
 export type FilterStatus = 'ALL' | 'CONNECTED' | 'DISCONNECTED';
 
-export type { ApiResponse, ApiSuccessResponse, ApiErrorResponse };
+export type {
+  ApiResponse,
+  ApiSuccessResponse,
+  ApiErrorResponse,
+  SupportedPlatformId,
+  BackendPlatform,
+  ConnectedSocialAccount,
+  OAuthCallbackStatus,
+};

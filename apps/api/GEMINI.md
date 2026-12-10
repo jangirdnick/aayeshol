@@ -1,455 +1,415 @@
-# Aayeshol v2 Backend
+# Aayeshol v2 Backend (apps/api) - Architecture & Engineering Manual
 
-Aayeshol v2 is an AI-powered multi-platform social media management and scheduling SaaS.
+This document extends the root `GEMINI.md` and contains the dedicated backend architecture, module responsibilities, conventions, and engineering rules for the NestJS 11 application in `apps/api`.
 
-This document extends the root `GEMINI.md` and contains the detailed backend-specific architecture, conventions, and implementation rules for the NestJS application.
+---
 
-The backend is a containerized NestJS application with a modular architecture. Its major responsibilities include:
+## 1. Project Overview & Architectural Responsibilities
 
-- Authentication
-- OTP verification
-- JWT authorization
-- Social account/OAuth linking
-- Secure token management
-- AI content generation through Gemini
-- Google Drive media access/streaming
-- Post creation
-- Post scheduling
-- Redis and BullMQ queue management
-- Background workers
-- Social media publishing
-- Email notifications through Resend
-- PostgreSQL database operations
+The backend is a production-grade, containerized NestJS 11 application running on Node.js (ESM `"type": "module"`). Its primary responsibilities include:
 
-### Authentication & Session Flow
+- **Authentication & Authorization**: 2-step OTP flow (Registration, Login, Password Reset), short-lived JWT access tokens (8m), HTTP-only cookie refresh tokens (7h), UUIDv4 challenge IDs, and Redis-backed session caching with PostgreSQL fallback.
+- **Social OAuth & Media Integrations**: Multi-platform account linking (LinkedIn, X / Twitter, Meta / Instagram, YouTube + Google Drive via unified Google OAuth) using Passport.js OAuth 2.0 / PKCE, encrypted credential storage (AES-256-GCM), and user profile/avatar synchronization.
+- **AI Content Assistant & AI Studio**: Powered by Vercel AI SDK (`ai` v7), `@ai-sdk/google` (Gemini), `@ai-sdk/groq` (Groq LPU), and `@ai-sdk/openai` (OpenRouter) executing platform-tailored prompt templates, character constraints, thread generation, and multi-platform syndication modes.
+- **Media Ingestion & Streaming**: Google Drive media provider streaming high-resolution images/videos directly to background workers without overloading memory.
+- **Post Scheduling & Queue Delivery Engine**: Background job processing via Redis and BullMQ, handling retry logic, exponential backoff, rate limits, and failure recovery.
+- **Transactional Notifications**: Email notifications via Resend alerting authors of publication outcomes and verification codes.
+- **Database & Persistence**: PostgreSQL managed with Prisma 7 ORM via native `@prisma/adapter-pg` driver adapters.
 
-The system employs a 2-step OTP flow for Registration, Login, and Password Reset:
+---
+
+## 2. Directory Structure (`apps/api/src/`)
 
 ```text
-Step 1: Initiate
-Client (Email + Password)
-      ↓
-Validation (Strict Regex for Email/Password)
-      ↓
-Generate OTP & Challenge ID (UUIDv4)
-      ↓
-Store OTP temporarily in Redis
-      ↓
-Send OTP through Resend
-      ↓
-Return Challenge ID to Client
-
-Step 2: Verify
-Client (Challenge ID + OTP)
-      ↓
-Validate OTP against Redis
-      ↓
-Issue Access Token (JWT - 8m) & Refresh Token (HTTP-Only Cookie - 7h)
-      ↓
-Create Session in DB & Cache in Redis
+apps/api/
+├── prisma/                          # Prisma 7 schema, migrations, prisma7.config.ts
+├── src/
+│   ├── ai-content/                  # AI Content Generation & AI Studio Engine
+│   │   ├── agents/                  # Multi-Agent Architecture (Split by Execution Priority)
+│   │   │   ├── priority-1/          # Pre-Gen Context: AuxContextAgent
+│   │   │   │   ├── aux.agent.ts     # Groq LPU (qwen) + OpenRouter 2-tier fallback
+│   │   │   │   └── aux.types.ts     # AuxAgentInput, AuxOutputSchema, AuxOutput, ModelTier
+│   │   │   ├── priority-2/          # Content Generation: Parallel Platform Agents
+│   │   │   │   ├── x.agent.ts       # Twitter/X threads (1-5 tweets, <=280 chars each)
+│   │   │   │   ├── linkedin.agent.ts# B2B hooks & structured formatting
+│   │   │   │   ├── instagram.agent.ts# Visual captions, hashtags, carousels
+│   │   │   │   └── youtube.agent.ts # Video descriptions, titles, chapter timestamps
+│   │   │   └── priority-3/          # Post-Gen Timing & Thread Gap Engine
+│   │   │       ├── scheduler.agent.ts# 24/7 timezone & post-type aware scheduling (0 token cost)
+│   │   │       └── scheduler.types.ts# SchedulerPostType, Priority2SchedulerInput, PlatformScheduleRecommendation
+│   │   ├── context/                 # CLS-backed Request-Scoped State Management
+│   │   │   ├── ai-context.service.ts# initContext, setPriority1Output, setPriority2Post, etc.
+│   │   │   └── ai-context.types.ts  # AiGenerationContextData, Priority1/2/3Context types
+│   │   ├── dto/                     # AiGenerationPayloadDto (base_content, platforms, tone_dna, language, media_urls, timezone)
+│   │   ├── ingestion/               # Multimodal Content Ingestion Layer
+│   │   │   ├── content-ingestion.service.ts  # Unified facade: ingestToneDna() + analyzeAttachedMedia()
+│   │   │   ├── url-scraper.service.ts        # Fetches & strips HTML from post/article URLs (6s timeout)
+│   │   │   └── media-vision.service.ts       # Vision analysis: OpenRouter (primary) → Google Gemini (fallback)
+│   │   ├── prompts/                 # Platform prompt builder functions (*.prompt.ts)
+│   │   │   ├── system.prompt.ts     # Universal system persona + tone_dna/master_title injection
+│   │   │   ├── x.prompt.ts          # Twitter-specific user prompt builder
+│   │   │   ├── linkedin.prompt.ts   # LinkedIn-specific user prompt builder
+│   │   │   ├── instagram.prompt.ts  # Instagram-specific user prompt builder
+│   │   │   ├── youtube.prompt.ts    # YouTube-specific user prompt builder
+│   │   │   └── templates/           # Raw prompt text templates (*.prompt.txt)
+│   │   ├── types/                   # PromptContext, GeneratedPlatformPost, AiGenerationResponse
+│   │   ├── ai-content.controller.ts # /ai-content HTTP endpoints (POST /generate)
+│   │   ├── ai-content.module.ts     # NestJS AI Content feature module registering all agents
+│   │   └── ai-content.service.ts    # Multi-stage orchestrator (Priority 1 → 2 → 3)
+│   ├── auth/                        # 2-Step OTP Authentication & Session Module
+│   │   ├── decorators/              # CurrentUser, Public route decorators
+│   │   ├── dto/                     # Login, Register, VerifyOtp, ForgotPassword DTOs
+│   │   ├── guards/                  # JwtAuthGuard, LocalAuthGuard, RefreshTokenGuard
+│   │   ├── services/                # AuthService, AuthHelperService, TokenService
+│   │   ├── strategies/              # JwtStrategy, RefreshTokenStrategy
+│   │   ├── auth.controller.ts       # Auth REST endpoints
+│   │   └── auth.module.ts           # Auth module with Redis and Prisma imports
+│   ├── common/                      # Shared filters, interceptors, response contracts
+│   │   ├── decorators/              # Custom param/route decorators
+│   │   ├── filters/                 # Global HttpExceptionFilter
+│   │   ├── interceptors/            # TransformResponseInterceptor
+│   │   └── response/                # Standard ApiResponse<T> envelopes (successResponse, errorResponse)
+│   ├── generated/                   # Generated Prisma 7 client outputs
+│   │   └── prisma/                  # Type-safe client bindings
+│   ├── infrastructure/              # Infrastructure-level providers (No controllers)
+│   │   ├── cls/                     # nestjs-cls AsyncLocalStorage global setup
+│   │   │   └── cls.module.ts        # @Global() ClsModule.forRoot() with x-request-id seeding
+│   │   ├── mail/                    # Resend email provider and templates
+│   │   └── redis/                   # IORedis centralized connection and cache service
+│   ├── prisma/                      # PrismaService with PostgreSQL adapter pool
+│   ├── social/                      # Social & Media OAuth Integrations, Token Encryption
+│   │   ├── constants/               # OAuth scopes & Redis state keys (YouTube + Google Drive, LinkedIn, X, Instagram)
+│   │   ├── doc/                     # Architecture & API testing guides (social-doc.md, social-api-test-doc.md)
+│   │   ├── dto/                     # OAuthCallbackQueryDto, SocialAccountIdParamDto
+│   │   ├── guards/                  # Passport Initiate & Callback Guards (youtube, linkedin, x, instagram)
+│   │   ├── strategies/              # Passport OAuth2/PKCE Strategies (youtube, linkedin, x, instagram)
+│   │   ├── templates/               # Resend HTML email templates (socialAccountConnectedTemplate)
+│   │   ├── types/                   # OAuthStateData, SocialAuthProfile, ConnectedAccountResponse
+│   │   ├── utils/                   # CryptoUtil (AES-256-GCM token encryption)
+│   │   ├── social.controller.ts     # REST endpoints (/api/social/*)
+│   │   ├── social.service.ts        # Core business logic, Redis state, AES-256 encryption & Resend email
+│   │   └── social.module.ts         # NestJS SocialModule wiring all strategies & guards
+│   ├── app.controller.ts            # Health check controller
+│   ├── app.module.ts                # Root application module orchestrating all domains
+│   ├── app.service.ts               # Base application service
+│   └── main.ts                      # Bootstrap entry point (port 4000, CORS, Cookies, Global Pipes)
+├── test/                            # Vitest e2e and integration tests
+├── nest-cli.json                    # NestJS CLI config with asset copying ("**/*.txt")
+├── package.json                     # API scripts, dependencies, ESM configuration
+└── tsconfig.json                    # Strict TypeScript configuration
 ```
 
-Authentication must consider secure password handling, strict regex validation for emails/passwords, UUID(4) validation for challenge IDs, OTP expiration/TTL, retry/attempt limits, JWT expiration, guards, authorization, rate limiting, and safe error handling.
+---
 
-#### Session Management
+## 3. Core Architectural Modules & Workflows
 
-Sessions are managed via the `JwtAuthGuard`. The guard validates sessions by first checking the Redis session cache (`auth:session:${sessionId}`). If a cache miss occurs, it falls back to the PostgreSQL `Session` table to verify session validity. On logout, both the database session and the Redis cache entry must be immediately evicted to prevent session bypass. Redis keys must be managed centrally via `AuthHelperService` (e.g., `KEY_PASSWORD_RESET`, `KEY_SESSION_CACHE`).
+### A. Authentication & Session Security Flow
 
-### Social OAuth
+1. **Step 1: Initiate (Login / Register / Forgot Password)**
+   - Client sends Email and/or Password.
+   - Strict regex validation executed in DTO (`class-validator`).
+   - Backend generates a 6-digit numeric OTP and a UUIDv4 Challenge ID.
+   - Stores OTP temporarily in Redis (`auth:otp:${challengeId}`, TTL: 5-10m).
+   - Triggers `MailService` to dispatch an OTP email via Resend.
+   - Returns `{ challengeId }` to the client.
 
-Users can connect platforms such as:
+2. **Step 2: Verify & Issue Tokens**
+   - Client sends `{ challengeId, otp }`.
+   - Backend validates the OTP against Redis.
+   - Evicts the OTP key immediately upon verification (prevent replay attacks).
+   - Creates/updates User and Session record in PostgreSQL (Prisma).
+   - Caches the session in Redis (`auth:session:${sessionId}`).
+   - Issues short-lived Access Token (JWT - 8 min lifetime).
+   - Issues long-lived Refresh Token in an `HTTP-Only`, `Secure`, `SameSite=Lax` cookie (7 hours lifetime).
 
-- LinkedIn
-- X
-- Meta
+3. **Session Guards & Eviction**
+   - `JwtAuthGuard` checks the Redis session cache first. If a cache miss occurs, it falls back to the database `Session` table.
+   - On Logout, both the database session and Redis session cache key are purged immediately.
 
-Platform-specific OAuth, token handling, media requirements, publishing APIs, rate limits, and errors must remain isolated through clean provider/adapter abstractions where appropriate.
+---
 
-Access/refresh tokens are sensitive and must be securely stored, never logged, and never unnecessarily exposed to the frontend.
+### B. Social OAuth & Integration Strategy
 
-### AI Content Assistant
+- **Connected Platforms**: LinkedIn, X (Twitter), Meta (Instagram), and **YouTube + Google Drive** (connected together via `/api/social/youtube` with `youtube.force-ssl` + `drive.readonly` scopes).
+- **Security & Token Encryption**:
+  - OAuth access and refresh tokens are encrypted at rest using AES-256-GCM before saving into the database `SocialAccount` table.
+  - Decryption happens exclusively in worker processes during publication or token refresh.
+  - Social tokens are NEVER returned in API responses or logged.
+- **Profile & Avatar Sync**:
+  - User avatar and account display name are fetched during the OAuth callback and synced to PostgreSQL.
+  - Next.js image domains are configured to load LinkedIn/Twitter/Meta avatars securely.
 
-Gemini is used to generate platform-specific content such as captions, hashtags, and titles.
+---
 
-Keep Gemini integration isolated behind a reusable service/provider.
+### C. AI Content Generation Engine (`src/ai-content`)
 
-Handle:
+The AI Content module powers the **AI Studio** using an orchestrated **3-Priority Multi-Agent Pipeline** built with the **Vercel AI SDK** (`ai` v7+), multi-provider LLMs, nestjs-cls request-scoped state, and a deterministic scheduling engine.
 
-- Validation
-- Prompt construction
-- Structured output
-- Invalid responses
-- Timeouts
-- Rate limits
-- External API failures
-- Safe logging
-
-Never blindly trust external AI responses.
-
-### Google Drive / Media
-
-Google Drive is used as the media source.
-
-Large media should be streamed where practical instead of unnecessarily loading entire files into memory.
-
-Consider:
-
-- Large files
-- Streams
-- Timeouts
-- Network failures
-- Permissions
-- Authentication
-- Missing files
-- External API limitations
-
-### Post Scheduling & Background Processing
-
-Scheduling must use Redis + BullMQ.
-
-Expected flow:
+#### 1. Three-Stage Multi-Agent Execution Pipeline
 
 ```text
-Client
-  ↓
-NestJS API
-  ↓
-Validate Request
-  ↓
-Persist Post
-  ↓
-Create BullMQ Job
-  ↓
-Redis
-  ↓
-Scheduled Time
-  ↓
-BullMQ Worker
-  ↓
-Fetch Post + Tokens
-  ↓
-Stream Media from Google Drive
-  ↓
-Publish to Social API
-  ↓
-Update Database Status
-  ↓
-Send Success Email
+┌────────────────────────────────────────────────────────────────┐
+│                        USER REQUEST                            │
+│  (base_content, platforms, tone_dna, language, media_urls)     │
+└────────────────────────────┬───────────────────────────────────┘
+                             │
+                    initContext() → CLS RAM
+                             │
+            ┌────────────────┴─────────────────────┐
+            │   Media Ingestion (if media_urls)     │
+            │   MediaVisionService → holdData()     │
+            └────────────────┬─────────────────────┘
+                             │
+                             ▼
+┌────────────────────────────────────────────────────────────────┐
+│                      [ PRIORITY 1 ]                            │
+│                    AuxContextAgent                             │
+│  Input: base_content + tone_dna (URLs / screenshots / samples) │
+│  Output: master_title + tone_dna object + core_angles          │
+│  Model: Groq LPU (qwen/qwen3.8-27b) → OpenRouter (2 fallbacks)│
+│  Result → setPriority1Output() → CLS RAM                       │
+└────────────────────────────┬───────────────────────────────────┘
+                             │
+         (Promise.allSettled — all platforms run in parallel)
+         │                   │                   │               │
+         ▼                   ▼                   ▼               ▼
+┌───────────────┐  ┌─────────────────┐  ┌──────────────┐  ┌──────────────┐
+│   XAgent      │  │  LinkedinAgent  │  │InstagramAgent│  │ YoutubeAgent │
+│ (Standalone)  │  │  (Standalone)   │  │ (Standalone) │  │ (Standalone) │
+│               │  │                 │  │              │  │              │
+│ Gemini →      │  │ Gemini →        │  │ Gemini →     │  │ Gemini →     │
+│ OpenRouter    │  │ OpenRouter      │  │ OpenRouter   │  │ OpenRouter   │
+│               │  │                 │  │              │  │              │
+│ → setPriority2Post() + holdData(telemetry_*)  → CLS RAM              │
+└───────────────┘  └─────────────────┘  └──────────────┘  └──────────────┘
+                             │
+                    getPriority2Posts() ← CLS RAM
+                             │
+                             ▼
+┌────────────────────────────────────────────────────────────────┐
+│                      [ PRIORITY 3 ]                            │
+│                     SchedulerAgent                             │
+│  Input: GeneratedPlatformPost[] (from CLS RAM) + timezone      │
+│  Logic: 24/7 weekday/weekend peak windows by post_type,        │
+│         +20m safety buffer, +25m cross-platform stagger,       │
+│         dynamic thread gap (2m for 2 tweets, 3m for 3-5)       │
+│  Output: PlatformScheduleRecommendation[]                      │
+│  Result → setPriority3Schedule() → CLS RAM                     │
+│  Cost: 0 LLM tokens, 0 network I/O, pure deterministic TS      │
+└────────────────────────────┬───────────────────────────────────┘
+                             │
+                             ▼
+┌────────────────────────────────────────────────────────────────┐
+│                      FINAL RESPONSE                            │
+│   { title, platforms, data: posts[], schedule: [] }            │
+└────────────────────────────────────────────────────────────────┘
 ```
 
-The API must not stay open waiting for scheduled execution.
+#### 2. Model Tiering & Fallback Strategy
 
-Workers must support production concerns such as:
+| Stage                  | Agent                                                       | Primary Model                                                               | Fallback                                                           | Rationale                                                                                                                              |
+| :--------------------- | :---------------------------------------------------------- | :-------------------------------------------------------------------------- | :----------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------- |
+| **Priority 1**         | `AuxContextAgent`                                           | OpenRouter: `OPENAI_SECOUND_AI_MODEL` (`nvidia/nemotron-3.5-super-vl:free`) | OpenRouter: `OPENAI_FIRST_AI_MODEL`                                | Vision-capable Nemotron primary handles multimodal Tone DNA cleanly without JSON schema issues; falls back to `OPENAI_FIRST_AI_MODEL`. |
+| **Priority 2**         | `XAgent`, `LinkedinAgent`, `InstagramAgent`, `YoutubeAgent` | Google AI: `GOOGLE_AI_MODEL` (default: `gemini-3.5-flash-lite`)             | 2nd: Groq `GROQ_MODEL` → 3rd: OpenRouter `OPENAI_SECOUND_AI_MODEL` | Dedicated platform copywriters with 3-tier cascade (`Gemini → Groq → OpenRouter`). Run in parallel via `Promise.allSettled`.           |
+| **Vision (Ingestion)** | `MediaVisionService`                                        | OpenRouter: `OPENAI_SECOUND_AI_MODEL` (`nvidia/nemotron-3.5-super-vl:free`) | Google Gemini: `GOOGLE_AI_MODEL`                                   | Vision-capable model for screenshot and media asset analysis. Used for Tone DNA extraction (P1) and media understanding (P2).          |
+| **Priority 3**         | `SchedulerAgent`                                            | Pure TypeScript (no LLM)                                                    | None                                                               | Zero cost, zero latency. 24/7 timezone & post-type aware peak-window scheduling.                                                       |
 
-- Retries
-- Exponential backoff
-- Timeouts
-- Idempotency
-- Duplicate-job prevention
-- Worker crashes
-- Partial failures
-- External API rate limits
-- Failed jobs
-- Graceful shutdown
-- Concurrency
-- Horizontal scaling
+#### 3. CLS State Management (nestjs-cls AsyncLocalStorage)
 
-The database should remain the durable source of truth for business state.
+`AppClsModule` is registered globally in `app.module.ts`. Each HTTP request gets an isolated CLS store seeded by `x-request-id` header.
 
-### Docker
+**Data Flow — Pass vs Hold vs Return:**
 
-The backend must support containerized execution because background jobs and large media operations should not depend on serverless request timeouts.
+| Data                                            | Mechanism                                     | Available To                                                                |
+| :---------------------------------------------- | :-------------------------------------------- | :-------------------------------------------------------------------------- |
+| `master_title`, `tone_dna`, `core_angles`       | `setPriority1Output()` → **Pass**             | P2 agents via `getPriority1Output()`                                        |
+| `media_analyses` (descriptive strings)          | `holdData('media_analyses', ...)` → **Hold**  | P2 agents via `getHeldData('media_analyses')` — hidden from public response |
+| `telemetry_twitter`, `telemetry_linkedin`, etc. | `holdData('telemetry_*', ...)` → **Hold**     | Internal only — never serialized to response                                |
+| Generated platform posts                        | `setPriority2Post(platform, post)` → **Pass** | P3 SchedulerAgent via `getPriority2Posts()`                                 |
+| Schedule recommendations                        | `setPriority3Schedule(schedule)` → **Return** | Included in `AiGenerationResponse.schedule`                                 |
 
-Keep API and worker responsibilities logically separated so workers can run independently.
+#### 4. Ingestion Layer (`src/ai-content/ingestion/`)
+
+The ingestion layer is a modular facade used in two stages:
+
+- **`ingestToneDna(toneDna?)`** — Called in P1: Accepts `ToneDnaInput` (array of URL strings, image URLs, or writing samples; OR structured `{ reference_urls, screenshot_urls, sample_text }`). Scrapes URLs, runs vision on screenshots, consolidates samples.
+- **`analyzeAttachedMedia(mediaUrls)`** — Called before P1: Analyzes user-uploaded media to generate descriptive text. Output is stored as `heldData('media_analyses', string[])` and surfaced into P2 agent prompt context via `media_urls` field.
+
+**Ingestion Services:**
+
+| Service                   | Responsibility                                                                                                                  |
+| :------------------------ | :------------------------------------------------------------------------------------------------------------------------------ |
+| `UrlScraperService`       | Fetches web page content with 6s `AbortSignal` timeout, strips HTML tags, truncates at 2000 chars                               |
+| `MediaVisionService`      | Vision-language model calls: `analyzeScreenshotTone()` for P1 tone extraction, `analyzeMediaAsset()` for P2 media understanding |
+| `ContentIngestionService` | Unified facade orchestrating both services                                                                                      |
+
+#### 5. SchedulerAgent — 24/7 Post-Type & Timezone-Aware Scheduling
+
+`SchedulerAgent` (`agents/priority-3/`) extracts `platform`, `thread_post_count`, and `post_type` from Priority 2 posts and calculates optimal 24/7 publishing slots in the user's IANA `timezone` (default: `'Asia/Kolkata'`):
+
+- **Post Types & Windows (`POST_TYPE_WINDOWS`)**:
+  - `thread` (Twitter 2–5 tweets): Weekday 08:00–10:30 & 19:00–21:30 | Weekend 10:00–13:00 & 20:00–22:30
+  - `short_take` (Twitter 1 tweet): Weekday 12:00–14:00 | Weekend 14:00–17:00
+  - `b2b_deep_dive` (LinkedIn): Weekday 07:30–09:30 & 13:00–14:30 | Weekend 09:30–11:30
+  - `visual_caption` (Instagram): Weekday 12:30–14:30 & 18:30–21:30 | Weekend 11:00–15:00 & 19:00–22:00
+  - `video_script` (YouTube): Weekday 15:30–18:30 | Weekend 11:00–16:00
+- **Safety Buffer & 24/7 Rollover**: Always adds `+20m` safety buffer (`earliestPossible`). If inside a window → keeps `earliestPossible` (`snapped_to_peak: false`); if before → snaps to today's window open; if all today's windows passed → rolls over to tomorrow's first window.
+- **Cross-Platform Staggering**: Adds `+25m` per subsequent platform to avoid simultaneous multi-platform blasts.
+- **Dynamic Thread Cadence**: `2 tweets → 2m gap`, `3–5 tweets → 3m gap`, plus `thread_total_duration_minutes`.
+
+#### 6. Dynamic Tone DNA Architecture
+
+`tone_dna` in `AiGenerationPayloadDto` accepts three input shapes:
+
+- **Array** (`string[]`): Mix of post URLs, screenshot image URLs, and inline writing samples — auto-detected by `ContentIngestionService`
+- **Structured object** (`{ reference_urls, screenshot_urls, sample_text }`): Explicit categorization
+- **`undefined`**: No tone reference — `AuxContextAgent` uses platform best-practice defaults
+
+The `AuxContextAgent` distills all inputs into a typed `AuxOutput.tone_dna` object:
+
+```typescript
+{
+  archetype: string;              // e.g. "Pragmatic Tech Lead"
+  voice_rules: string[];          // e.g. ["No corporate jargon", "Use short line breaks"]
+  platform_specific_notes: Record<string, string>;  // { twitter: "...", linkedin: "..." }
+}
+```
+
+#### 7. Platform Copywriting Standards
+
+| Platform        | Content Shape             | Character Budget                 | Key Requirements                                                                 |
+| :-------------- | :------------------------ | :------------------------------- | :------------------------------------------------------------------------------- |
+| **X (Twitter)** | `string[]` (tweets array) | ≤280 chars per tweet, 1–5 tweets | Thread with 2-min gap; hashtags at thread end                                    |
+| **LinkedIn**    | `string`                  | 900–1800 chars recommended       | Hook before fold, double line breaks, B2B trade-offs, peer CTA, 3–5 hashtags     |
+| **Instagram**   | `string`                  | Hook in first 125 chars          | Visual-focused, 2–3 short paragraphs, save/share CTA, 5–10 hashtags              |
+| **YouTube**     | `string`                  | 500–1000 chars description       | 3 title options, 2-line hook, key takeaways, timestamps outline, search hashtags |
 
 ---
 
-## Backend Engineering Rules
-
-### Modular Architecture
-
-Code must be modular, readable, maintainable, and easy to update.
-
-Keep responsibilities separated:
-
-- Controllers
-- Services
-- DTOs
-- Types/interfaces
-- Providers
-- Guards/strategies
-- Infrastructure services
-- External integrations
-- Queue/worker logic
-
-Do not create giant files or giant services containing unrelated responsibilities.
-
-Infrastructure services such as Redis (currently `src/infrastructure/redis`) and Resend (currently `src/infrastructure/mail`) should not have controllers unless they genuinely expose an HTTP resource.
-
-Do not split code into meaningless micro-files either. Modularity should improve clarity, not create unnecessary complexity.
-
-### Existing Code First
-
-Before implementing anything:
-
-1. Inspect the relevant existing code.
-2. Search for similar functionality.
-3. Reuse existing services, utilities, types, modules, and patterns.
-4. Extend existing architecture when appropriate.
-5. Do not recreate existing models/controllers/services/providers.
-6. Do not introduce duplicate logic.
-
-### Production-Grade Code
-
-All new backend code must be production-ready.
-
-Prioritize:
-
-- Type safety
-- Security
-- Validation
-- Error handling
-- Logging
-- Observability
-- Testability
-- Performance
-- Clear module boundaries
-- Maintainability
-
-Avoid:
-
-- `any` unless genuinely unavoidable
-- Hardcoded secrets
-- Hardcoded environment-specific values
-- Duplicate logic
-- Silent errors
-- Unnecessary abstractions
-- Random utility files
-- Business logic inside controllers
-- Database logic inside controllers
-- External API calls scattered throughout business logic
-
-### Type Safety
-
-Use strong TypeScript types.
-
-- Avoid `any`.
-- Avoid unnecessary type assertions.
-- Reuse existing domain/shared types.
-- Type service inputs and outputs.
-- Validate external/untrusted data at runtime.
-- Do not rely only on TypeScript types for external API responses.
-
-### DTO & Validation
-
-Use the existing validation architecture.
-
-Where configured, use:
-
-- `class-validator`
-- `class-transformer`
-
-DTOs must represent request contracts and should not simply be database models. Validate all untrusted input.
-
-### Controllers
-
-Controllers should remain thin:
+### D. Post Scheduling & Background Processing (BullMQ & Redis)
 
 ```text
-Request
+Client (Post Payload + Scheduled Date/Times)
   ↓
-Validation / Transformation
+NestJS API (ai-content / post controller)
   ↓
-Application Service
+Validate Request (DTO + Auth Guards)
   ↓
-Response
+Persist Post & Scheduled Jobs in PostgreSQL
+  ↓
+Enqueue Delayed Jobs in BullMQ (backed by Redis)
+  ↓
+Target Execution Time
+  ↓
+BullMQ Worker Process
+  ↓
+Hydrate Post, Decrypt Social Access Tokens
+  ↓
+Stream Media from Google Drive (if media attached)
+  ↓
+Publish via Platform Adapter (LinkedIn, X, Instagram, YouTube)
+  ↓
+Update Status in PostgreSQL (PUBLISHED / FAILED)
+  ↓
+Send Outcome Email via Resend (MailService)
 ```
 
-Do not put complex business logic, database implementation, Redis logic, or external API logic inside controllers.
+Workers must handle:
 
-### Services
-
-Services should have clear responsibilities.
-
-Avoid generic or giant services such as `EverythingService`, `AppService`, `SocialService` when they contain unrelated responsibilities. Prefer focused, cohesive services.
-
-### External Integrations
-
-Gemini, Google Drive, LinkedIn, X, Meta, and Resend must have clear boundaries.
-
-External integrations should be reusable, testable, and replaceable.
-
-Handle: Timeouts, Network errors, Authentication errors, Rate limits, Invalid responses, Provider outages, Expired credentials, Permission failures.
-
-Do not expose raw third-party errors directly to users.
-
-### Redis
-
-Redis is used for temporary application data such as OTPs and for BullMQ infrastructure. Centralize Redis connection/management logic using the existing `RedisModule` (`@nestjs-modules/ioredis`). Do not create Redis clients randomly throughout the application.
-
-### Logging
-
-Do not use `console.log`, `console.error`, etc. for production application logging. Use the project's logging system.
-
-Where appropriate, logs should include: `requestId`, `userId`, `userAgent`, Operation, Module/service, Resource ID, Job ID, External provider, Error information, Duration.
-
-Never log sensitive information: Passwords, OTPs, JWT secrets, Access tokens, Refresh tokens, OAuth credentials, API keys. Sensitive information must be redacted.
-
-### Request Context
-
-Use request/correlation IDs where supported by the existing architecture. For background jobs, preserve useful job/correlation identifiers so asynchronous operations can be traced back to their origin.
-
-### JSDoc
-
-Important public services, methods, providers, interfaces, and complex abstractions must have useful production-grade JSDoc.
-
-JSDoc should explain: What it does, Parameters, Return value, Important behavior, Errors, Constraints, Usage expectations. Do not add meaningless comments to obvious code.
-
-### Package Analysis
-
-Before using an installed package:
-
-1. Check its version.
-2. Understand its purpose.
-3. Inspect how it is already used.
-4. Follow its actual NestJS/TypeScript integration.
-5. Understand its lifecycle/API.
-6. Avoid assumptions-based implementation.
-
-Do not write random code simply because a package is installed.
+- Idempotency and duplicate prevention.
+- Exponential backoff and retry strategies for 429/5xx platform responses.
+- Graceful shutdown without killing in-flight uploads.
 
 ---
 
-## Agent Skills (`.agents/skills`)
+## 4. Required Environment Variables
 
-The `apps/api/.agents/skills` directory contains specialized skill packages and guidance manuals for database management, Prisma ORM operations, schema design, and driver adapter configuration. AI agents and developers working on the backend MUST reference these skills before executing database modifications or writing data access logic.
+```env
+# AI Model Providers
+GROQ_API_KEY='gsk_...'               # Groq LPU — Priority 1 primary
+GROQ_MODEL='qwen/qwen3.8-27b'       # Groq model identifier
 
-### Available Skills Index
+OPENAI_API_KEY='sk-or-v1-...'        # OpenRouter API key (env name is intentional)
+OPENAI_FIRST_AI_MODEL='google/gemma-4-31b-it:free'   # P1 fallback + P2 fallback
+OPENAI_SECOUND_AI_MODEL='nvidia/nemotron-3.5-super-vl:free'  # P1 tier-3 + Vision primary
 
-| Skill Name                             | Path                                                           | Domain / Scope                                                   | Primary Triggers                                      |
-| -------------------------------------- | -------------------------------------------------------------- | ---------------------------------------------------------------- | ----------------------------------------------------- |
-| `prisma-upgrade-v7`                    | `apps/api/.agents/skills/prisma-upgrade-v7`                    | Prisma v7 breaking changes, configuration, generator outputs     | Generator migration, v7 imports, `prisma7.config.ts`  |
-| `prisma-client-api`                    | `apps/api/.agents/skills/prisma-client-api`                    | Type-safe queries, CRUD operations, transactions, relations      | Writing database queries, NestJS Prisma service logic |
-| `prisma-orm-setup`                     | `apps/api/.agents/skills/prisma-orm-setup`                     | `schema.prisma` configuration, models, relations, field docs     | Schema updates, model creation, relation modeling     |
-| `prisma-driver-adapter-implementation` | `apps/api/.agents/skills/prisma-driver-adapter-implementation` | Native driver adapter (`@prisma/adapter-pg`) setup               | Connecting Prisma Client via driver adapters          |
-| `prisma-postgres`                      | `apps/api/.agents/skills/prisma-postgres`                      | PostgreSQL-specific data types, arrays, JSONB, composite indexes | Postgres schema design, index optimization            |
-| `prisma-postgres-setup`                | `apps/api/.agents/skills/prisma-postgres-setup`                | PostgreSQL database instance & connection credentials            | DB setup, initial migrations, env configs             |
-| `prisma-cli`                           | `apps/api/.agents/skills/prisma-cli`                           | Prisma CLI workflow (`generate`, `migrate`, `db push`)           | Running DB commands, migration scripts                |
-| `prisma-database-setup`                | `apps/api/.agents/skills/prisma-database-setup`                | Database connectivity, connection pooling, SSL settings          | Connection troubleshooting, pool tuning               |
+GOOGLE_GENERATIVE_AI_API_KEY='AI...' # Google AI Studio API key
+GOOGLE_AI_MODEL='gemini-3.5-flash-lite'  # P2 primary + Vision fallback
 
----
+# Auth & Session
+JWT_SECRET='...'
+JWT_REFRESH_SECRET='...'
 
-### When, Where & How to Use Skills (Kab, Kaha, Kase)
+# Database
+DATABASE_URL='postgresql://...'
 
-#### 1. `prisma-upgrade-v7`
+# Redis
+REDIS_URL='redis://...'
 
-- **Kab (When)**: When configuring Prisma v7, modifying generator blocks, fixing import errors post-upgrade, or setting up `prisma7.config.ts`.
-- **Kaha (Where)**: `apps/api/prisma/schema.prisma`, `apps/api/prisma7.config.ts`, and `apps/api/src/prisma/prisma.service.ts`.
-- **Kase (How)**: Read `SKILL.md` in `prisma-upgrade-v7`. Ensure generator uses `provider = "prisma-client"` with explicit `output = "../generated/prisma"`. Import client from `../generated/prisma/client` and pass `@prisma/adapter-pg` driver adapter to `PrismaClient`.
-
-#### 2. `prisma-client-api`
-
-- **Kab (When)**: When implementing database queries, service methods (e.g. Auth, Post scheduling, Social account CRUD), transactions (`$transaction`), or complex filters.
-- **Kaha (Where)**: NestJS services in `apps/api/src/` (e.g., `user.service.ts`, `post.service.ts`, `prisma.service.ts`).
-- **Kase (How)**: Use strict type safety with `satisfies Prisma.<Model>Select`, avoid raw queries where ORM methods exist, handle nullability, and wrap multi-step DB operations in `$transaction`.
-
-#### 3. `prisma-orm-setup`
-
-- **Kab (When)**: When designing new database tables, updating enum types, establishing table relationships (1-to-1, 1-to-Many), or adding JSDoc comments (`///`) to schema fields.
-- **Kaha (Where)**: `apps/api/prisma/schema.prisma`.
-- **Kase (How)**: Use UUID primary keys (`@id @default(uuid())`), explicit onDelete actions (`onDelete: Cascade`), meaningful JSDoc triple-slash (`///`) docstrings for models/fields, and run `pnpm exec prisma generate` after schema edits.
-
-#### 4. `prisma-driver-adapter-implementation`
-
-- **Kab (When)**: When initializing `PrismaClient` with native PostgreSQL driver adapters (`pg` pool management).
-- **Kaha (Where)**: `apps/api/src/prisma/prisma.service.ts` or database provider initialization modules.
-- **Kase (How)**: Instantiate `PrismaPg` adapter using `pg.Pool`, pass the adapter instance to `new PrismaClient({ adapter })`, and ensure clean disconnect on module destruction.
-
-#### 5. `prisma-postgres` & `prisma-postgres-setup`
-
-- **Kab (When)**: When leveraging Postgres features (e.g. `String[]` arrays, `@db.Text`, composite indexes `@@index([status, publishAt])`) or setting up DB connections.
-- **Kaha (Where)**: `schema.prisma`, environment variable configurations (`.env`), and database migration scripts.
-- **Kase (How)**: Configure connection string `DATABASE_URL`, add index attributes for frequent query filters (e.g. BullMQ worker post polling), and follow Postgres best practices.
-
-#### 6. `prisma-cli`
-
-- **Kab (When)**: When running database commands such as migrations, schema generation, or database inspection.
-- **Kaha (Where)**: Terminal / npm scripts in `apps/api/package.json`.
-- **Kase (How)**: Use `pnpm exec prisma generate` for client generation, `pnpm exec prisma migrate dev --name <migration_name>` for local schema migrations, and never run destructive commands on production databases.
-
----
-
-## File & Folder Rules
-
-Before creating a new file or folder:
-
-1. Inspect the existing structure (currently basic `src/` app files and `src/infrastructure/` for core services).
-2. Identify the correct domain/module.
-3. Search for reusable existing functionality.
-4. Follow established naming conventions.
-5. Keep related code together.
-6. Create a new folder only when it represents a meaningful responsibility.
-7. Do not create random generic folders such as unnecessary `utils`, `helpers`, or `services`.
-
-The actual repository structure must be treated as the source of truth. Features like Auth, Social, and Post are yet to be implemented.
-
----
-
-## Implementation Workflow
-
-Every backend task should follow:
-
-```text
-Read root GEMINI.md
-        ↓
-Read apps/api/GEMINI.md
-        ↓
-Inspect existing implementation
-        ↓
-Analyze related packages/dependencies
-        ↓
-Search for reusable code
-        ↓
-Understand architecture/data flow
-        ↓
-Plan the change
-        ↓
-Implement modularly
-        ↓
-Add validation + types
-        ↓
-Add useful JSDoc
-        ↓
-Add proper error handling/logging
-        ↓
-Run TypeScript/build checks
-        ↓
-Run ESLint
-        ↓
-Run tests where applicable
-        ↓
-Review for duplication/security
+# Email
+RESEND_API_KEY='re_...'
 ```
 
-Do not start coding before understanding the existing implementation.
+> **Note on OPENAI_SECOUND_AI_MODEL**: The environment variable name has a typo ("SECOUND" instead of "SECOND") — this is intentional to match the existing `.env` file. Do NOT rename it without migrating `.env`.
 
 ---
 
-## Definition of Done
+## 5. Engineering Principles & Code Standards
+
+### A. Strict Type Safety & ESM Imports
+
+- Avoid `any`. Use `unknown` and narrow with type guards or schemas.
+- In ESM (`"type": "module"`), all local relative imports MUST include the `.js` file extension (e.g., `import { ... } from './dto/generate-content.dto.js'`).
+- Types for new modules go in a co-located `*.types.ts` file (e.g., `aux.types.ts`, `scheduler.types.ts`).
+
+### B. Controller & Service Separation
+
+- **Controllers**: Keep thin. Exclusively responsible for routing, HTTP status codes, parameter extraction, and returning `successResponse(...)`.
+- **Services**: House business logic, external API orchestration, and DB transactions.
+- **Infrastructure**: Services like Redis and Mail never have controllers unless exposing public webhooks.
+
+### C. Logging & Secret Protection
+
+- Never use `console.log` in production code. Use `new Logger(ServiceName.name)`.
+- Never log passwords, OTPs, JWT secrets, OAuth tokens, or API keys.
+- `AuxContextAgent` uses `sanitizeErrorMessage()` to redact API key patterns from all error logs before they reach the logger.
+
+### D. JSDoc Standards
+
+All public methods and classes must have JSDoc comments:
+
+- `/** Description */` for methods and classes
+- `@param name Description` for non-obvious parameters
+- `@returns Description` for methods returning complex types
+
+---
+
+## 6. Agent Skills (`.agents/skills`)
+
+The `apps/api/.agents/skills` directory contains specialized skill packages. AI agents MUST inspect these before making changes:
+
+| Skill Name                                 | Path                                                           | Primary Triggers                                                  |
+| :----------------------------------------- | :------------------------------------------------------------- | :---------------------------------------------------------------- |
+| **`prisma-upgrade-v7`**                    | `apps/api/.agents/skills/prisma-upgrade-v7`                    | Prisma v7 breaking changes, driver adapters, `prisma7.config.ts`  |
+| **`prisma-client-api`**                    | `apps/api/.agents/skills/prisma-client-api`                    | Type-safe queries, `$transaction`, relations, filtering           |
+| **`prisma-orm-setup`**                     | `apps/api/.agents/skills/prisma-orm-setup`                     | `schema.prisma` models, relations, cascades, JSDoc docstrings     |
+| **`prisma-driver-adapter-implementation`** | `apps/api/.agents/skills/prisma-driver-adapter-implementation` | Native driver adapter (`@prisma/adapter-pg`) connection pools     |
+| **`prisma-postgres`**                      | `apps/api/.agents/skills/prisma-postgres`                      | PostgreSQL-specific features (JSONB, arrays, composite indexes)   |
+| **`prisma-cli`**                           | `apps/api/.agents/skills/prisma-cli`                           | `prisma generate`, `prisma migrate dev`, `prisma db push`         |
+| **`ai-sdk`**                               | `apps/api/.agents/skills/ai-sdk`                               | Vercel AI SDK usage (`generateObject`, `generateText`, streaming) |
+| **`code-review`**                          | `apps/api/.agents/skills/code-review`                          | Before any significant refactor or feature implementation         |
+
+---
+
+## 7. Definition of Done for Backend Changes
 
 A backend feature is complete only when:
 
-- It follows the correct module boundary.
-- It is production-ready.
-- It is type-safe.
-- Inputs are validated.
-- Errors are handled correctly.
-- Logging is appropriate.
-- Sensitive information is protected.
-- JSDoc is added where useful.
-- No duplicate logic was introduced.
-- No unnecessary files were created.
-- Existing functionality was not accidentally broken.
-- ESLint passes.
-- TypeScript/build checks pass.
-- Tests pass where available.
+1. It follows modular boundaries in `apps/api/src/`.
+2. TypeScript compiles with 0 errors (`pnpm --filter api check-types`).
+3. Assets (like `.txt` prompt files) are accounted for in `nest-cli.json`.
+4. Inputs are validated with `class-validator` / `class-transformer` or Zod schemas.
+5. All secrets and sensitive tokens are encrypted or redacted from logs.
+6. Responses conform to standard `ApiResponse<T>` envelopes.
+7. All public methods have JSDoc `/** ... */` comments.
+8. No `any` types — use `unknown` + type guards where needed.

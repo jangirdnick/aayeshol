@@ -158,7 +158,7 @@ export class SocialService {
     profile: SocialAuthProfile,
     res: Response,
     req: Request,
-  ): Promise<any> {
+  ): Promise<unknown> {
     if (res.headersSent) {
       return;
     }
@@ -409,6 +409,26 @@ export class SocialService {
       refreshToken,
       tokenExpiry: tokenRecord.tokenExpiry,
     };
+  }
+
+  /**
+   * Persists a newly refreshed OAuth access token encrypted via AES-256-GCM.
+   */
+  async updateRefreshedAccessToken(
+    accountId: string,
+    accessToken: string,
+    expiresInSeconds = 3600,
+  ): Promise<void> {
+    const encryptedAccess = encryptToken(accessToken, this.encryptionKey);
+    const tokenExpiry = new Date(Date.now() + expiresInSeconds * 1000);
+
+    await this.prisma.socialToken.update({
+      where: { socialAccountId: accountId },
+      data: {
+        accessToken: encryptedAccess,
+        tokenExpiry,
+      },
+    });
   }
 
   /**

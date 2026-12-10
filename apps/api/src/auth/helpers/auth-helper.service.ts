@@ -5,6 +5,7 @@ import {
   Injectable,
   InternalServerErrorException,
   Logger,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { ConfigService } from '@nestjs/config';
@@ -211,20 +212,52 @@ export class AuthHelperService {
     logger.error(`[${operation}] failed: ${err.message}${this.formatContext(ctx)}`, err.stack);
 
     if (error instanceof Prisma.PrismaClientKnownRequestError) {
-      if (error.code === 'P2002') {
-        throw new ConflictException('A record with this unique field already exists.');
+      switch (error.code) {
+        case 'P1001':
+          throw new ServiceUnavailableException(
+            'Unable to reach the database server. Please try again in a moment. (Code: P1001)',
+          );
+        case 'P1002':
+          throw new ServiceUnavailableException(
+            'Database connection timed out. Please try again shortly. (Code: P1002)',
+          );
+        case 'P1008':
+          throw new ServiceUnavailableException(
+            'Database operation timed out. Please try again. (Code: P1008)',
+          );
+        case 'P1017':
+          throw new ServiceUnavailableException(
+            'Database connection was closed unexpectedly. Please try again. (Code: P1017)',
+          );
+        case 'P2002':
+          throw new ConflictException(
+            'A record with this unique field already exists. (Code: P2002)',
+          );
+        case 'P2025':
+          throw new BadRequestException('Requested record was not found. (Code: P2025)');
+        default:
+          throw new InternalServerErrorException(
+            `A database error occurred. Please try again later. (Code: ${error.code})`,
+          );
       }
-      throw new InternalServerErrorException(`Database Error (${error.code}): ${error.message}`);
+    }
+
+    if (error instanceof Prisma.PrismaClientInitializationError) {
+      throw new ServiceUnavailableException(
+        'Database service is currently unavailable. Please try again shortly. (Code: DB_INIT)',
+      );
     }
 
     if (error instanceof Prisma.PrismaClientValidationError) {
-      throw new InternalServerErrorException(`Database Validation Error: ${error.message}`);
+      throw new InternalServerErrorException(
+        'Invalid database query configuration. (Code: DB_VALIDATION)',
+      );
     }
 
     throw new InternalServerErrorException(
       this.config.get<string>('NODE_ENV') === 'production'
-        ? 'An unexpected error occurred. Please try again later.'
-        : err.message,
+        ? 'An unexpected error occurred. Please try again later. (Code: INTERNAL_ERROR)'
+        : `${err.message} (Code: INTERNAL_ERROR)`,
     );
   }
 

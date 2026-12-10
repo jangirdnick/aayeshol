@@ -23,7 +23,7 @@ export function SidebarHeader({ isCollapsed, onToggleCollapse, onNavigate }: Sid
       >
         <div className="relative size-8 shrink-0 overflow-hidden rounded-lg shadow-sm ring-1 ring-border/80">
           <Image
-            src="/aayeshol-logo.png"
+            src="https://ik.imagekit.io/ey4pcsgfy/logo/aayeshol.webp"
             alt="Aayeshol Logo"
             width={32}
             height={32}

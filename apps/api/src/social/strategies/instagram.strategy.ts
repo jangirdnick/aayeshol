@@ -10,7 +10,9 @@ import type { SocialAuthProfile } from '../types/social.types.js';
 interface InstagramProfileResponse {
   id: string;
   username: string;
+  name?: string;
   account_type?: string;
+  profile_picture_url?: string;
 }
 
 /**
@@ -25,10 +27,10 @@ interface InstagramProfileResponse {
  * `passport-oauth2` targeting current Instagram API endpoints:
  * - Authorization: `https://api.instagram.com/oauth/authorize`
  * - Token Exchange: `https://api.instagram.com/oauth/access_token`
- * - Profile: `https://graph.instagram.com/me?fields=id,username,account_type`
+ * - Profile: `https://graph.instagram.com/me?fields=id,username,name,account_type,profile_picture_url`
  *
  * ### Permissions & Lifespan
- * - Requests `user_profile` and `user_media` scopes for Instagram content metadata and publishing.
+ * - Requests `instagram_business_basic`, `instagram_business_content_publish`, and `instagram_business_manage_comments` scopes.
  * - Handles exchange for long-lived tokens (60 days) to support reliable background scheduling.
  */
 @Injectable()
@@ -43,12 +45,13 @@ export class InstagramStrategy extends PassportStrategy(OAuth2Strategy, 'instagr
       clientSecret: configService.getOrThrow<string>('INSTAGRAM_CLIENT_SECRET'),
       callbackURL: configService.getOrThrow<string>('INSTAGRAM_CALLBACK_URL'),
       scope: [...OAUTH_SCOPES.INSTAGRAM],
+      scopeSeparator: ',',
       passReqToCallback: true,
     });
   }
 
   /**
-   * Fetches the user profile from the modern Instagram Graph endpoint.
+   * Fetches the user profile from the modern Instagram Graph endpoint including profile picture URL.
    *
    * @param accessToken - Plaintext Instagram access token.
    * @param done - Callback passed by passport-oauth2.
@@ -58,10 +61,17 @@ export class InstagramStrategy extends PassportStrategy(OAuth2Strategy, 'instagr
     done: (err?: Error | null, profile?: InstagramProfileResponse) => void,
   ): void {
     fetch(
-      `https://graph.instagram.com/me?fields=id,username,account_type&access_token=${accessToken}`,
+      `https://graph.instagram.com/me?fields=id,username,name,account_type,profile_picture_url&access_token=${accessToken}`,
     )
       .then(async (response) => {
         if (!response.ok) {
+          // Fallback to basic fields if profile_picture_url or name is unavailable
+          const fallbackRes = await fetch(
+            `https://graph.instagram.com/me?fields=id,username,account_type&access_token=${accessToken}`,
+          );
+          if (fallbackRes.ok) {
+            return fallbackRes.json() as Promise<InstagramProfileResponse>;
+          }
           const errorText = await response.text();
           throw new Error(`Instagram Graph API /me failed (${response.status}): ${errorText}`);
         }
@@ -78,14 +88,14 @@ export class InstagramStrategy extends PassportStrategy(OAuth2Strategy, 'instagr
 
   /**
    * Passport verify callback executed after token exchange.
+   * Exchanges short-lived token for a long-lived 60-day token when possible.
    *
    * @param req - Express Request object.
    * @param accessToken - Plaintext access token.
-   * @param refreshToken - Optional refresh token (Instagram tokens do not use traditional refresh tokens;
-   *                       long-lived tokens are refreshed via the exchange endpoint).
-   * @param params - Additional parameters.
+   * @param refreshToken - Optional refresh token.
+   * @param params - Additional parameters from token endpoint.
    * @param profile - Instagram profile object.
-   * @returns Normalized SocialAuthProfile payload.
+   * @returns Normalized SocialAuthProfile payload with avatar URL.
    */
   async validate(
     req: Request,
@@ -94,15 +104,43 @@ export class InstagramStrategy extends PassportStrategy(OAuth2Strategy, 'instagr
     params: { expires_in?: number },
     profile: InstagramProfileResponse,
   ): Promise<SocialAuthProfile> {
-    // Instagram short-lived tokens expire in 1 hour (3600 seconds), long-lived tokens in 60 days
-    const expiresIn = params?.expires_in ? Number(params.expires_in) : 60 * 24 * 3600;
+    let finalAccessToken = accessToken;
+    let expiresIn = params?.expires_in ? Number(params.expires_in) : 60 * 24 * 3600;
+
+    // Exchange short-lived token (1 hour) for long-lived token (60 days)
+    try {
+      const clientSecret = this.configService.getOrThrow<string>('INSTAGRAM_CLIENT_SECRET');
+      const exchangeRes = await fetch(
+        `https://graph.instagram.com/access_token?grant_type=ig_exchange_token&client_secret=${clientSecret}&access_token=${accessToken}`,
+      );
+      if (exchangeRes.ok) {
+        const data = (await exchangeRes.json()) as {
+          access_token?: string;
+          expires_in?: number;
+          token_type?: string;
+        };
+        if (data.access_token) {
+          finalAccessToken = data.access_token;
+          expiresIn = data.expires_in ?? 60 * 24 * 3600;
+          this.logger.log(
+            `Successfully exchanged Instagram token for long-lived token (expires in ${expiresIn}s)`,
+          );
+        }
+      }
+    } catch (exchangeError) {
+      this.logger.warn(
+        `Failed to exchange Instagram short-lived token for long-lived token: ${(exchangeError as Error).message}`,
+      );
+    }
+
     const tokenExpiry = new Date(Date.now() + expiresIn * 1000);
 
     const socialProfile: SocialAuthProfile = {
       provider: Platform.INSTAGRAM,
       providerId: profile.id,
-      name: profile.username ? `@${profile.username}` : profile.id,
-      accessToken,
+      name: profile.name || (profile.username ? `@${profile.username}` : profile.id),
+      avatar: profile.profile_picture_url,
+      accessToken: finalAccessToken,
       refreshToken: refreshToken || undefined,
       tokenExpiry,
       grantedScopes: [...OAUTH_SCOPES.INSTAGRAM],

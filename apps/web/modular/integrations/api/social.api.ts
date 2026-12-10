@@ -1,5 +1,6 @@
 import { http } from '@/lib/http';
-import { getBackendApiUrl } from '@/lib/http/axios-client';
+import { ApiClientError, getBackendApiUrl } from '@/lib/http/axios-client';
+import { socialAccountIdSchema, supportedPlatformSchema } from '../schemas/social.schema';
 import type { ApiResponse, ConnectedSocialAccount, SupportedPlatformId } from '../types';
 
 /**
@@ -13,42 +14,52 @@ export const PLATFORM_ENDPOINT_MAP: Record<SupportedPlatformId, string> = {
 };
 
 /**
- * Social Media Integrations API Service Module.
+ * Social & Media Integrations API Service Module.
  * Communicates with backend endpoints (/api/social/*) using the shared type-safe Axios HTTP client.
- * Returns ApiResponse<T> which encapsulates both success and error branches.
+ * Validates inputs with Zod before executing requests.
  */
 export const socialApi = {
   /**
-   * Retrieves all social accounts connected by the authenticated user.
+   * Retrieves all social & Google Drive accounts connected by the authenticated user.
    * Excludes sensitive OAuth tokens (AES-encrypted in isolated database store).
    *
-   * @returns ApiResponse containing list of safe connected social accounts
+   * @returns ApiResponse containing list of safe connected accounts
    */
   getAccounts: async (): Promise<ApiResponse<ConnectedSocialAccount[]>> => {
     return http.get<ConnectedSocialAccount[]>('/social/accounts');
   },
 
   /**
-   * Disconnects and permanently deletes a connected social media account and its encrypted tokens.
+   * Disconnects and permanently deletes a connected social or Google Drive account and its encrypted tokens.
    *
-   * @param accountId - CUID identifier of the social account to disconnect
+   * @param accountId - Identifier of the connected account to disconnect
    * @returns ApiResponse with null data on success
    */
   disconnectAccount: async (accountId: string): Promise<ApiResponse<null>> => {
-    return http.delete<null>(`/social/accounts/${accountId}`);
+    const parsed = socialAccountIdSchema.safeParse(accountId);
+    if (!parsed.success) {
+      const firstIssue = parsed.error.issues[0]?.message ?? 'Invalid account ID.';
+      throw new ApiClientError(firstIssue, 400, 'VALIDATION_ERROR', parsed.error.flatten());
+    }
+    return http.delete<null>(`/social/accounts/${encodeURIComponent(parsed.data)}`);
   },
 
   /**
    * Generates the OAuth authorization initiation URL for a given platform.
    *
-   * @param platform - Target social media platform ('LINKEDIN', 'X_TWITTER', 'INSTAGRAM', 'YOUTUBE')
+   * @param platform - Target integration platform ('LINKEDIN', 'X_TWITTER', 'INSTAGRAM', 'YOUTUBE', 'GOOGLE_DRIVE')
    * @param token - Optional JWT access token to attach as query parameter for browser navigation
    * @returns Fully qualified OAuth initiation URL
    */
   getConnectUrl: (platform: SupportedPlatformId, token?: string): string => {
+    const parsed = supportedPlatformSchema.safeParse(platform);
+    if (!parsed.success) {
+      throw new ApiClientError('Unsupported integration platform.', 400, 'VALIDATION_ERROR');
+    }
+
     const rawBase = getBackendApiUrl();
     const cleanBase = rawBase ? rawBase.replace(/\/+$/, '') : '';
-    const endpoint = PLATFORM_ENDPOINT_MAP[platform];
+    const endpoint = PLATFORM_ENDPOINT_MAP[parsed.data];
     const fullPath = cleanBase.endsWith('/api')
       ? `${cleanBase}/social/${endpoint}`
       : `${cleanBase}/api/social/${endpoint}`;
@@ -68,7 +79,7 @@ export const socialApi = {
   /**
    * Initiates the OAuth connection by redirecting the browser to the backend OAuth authorization endpoint.
    *
-   * @param platform - Target social platform
+   * @param platform - Target social or media platform
    * @param token - Optional JWT access token from Zustand auth store
    */
   connect: (platform: SupportedPlatformId, token?: string): void => {
@@ -81,10 +92,14 @@ export const socialApi = {
   /**
    * Performs an API-level initiation call (useful for preflight or JSON-format handshakes).
    *
-   * @param platform - Target social platform
+   * @param platform - Target social or media platform
    */
   initiateConnect: async (platform: SupportedPlatformId): Promise<ApiResponse<unknown>> => {
-    const endpoint = PLATFORM_ENDPOINT_MAP[platform];
+    const parsed = supportedPlatformSchema.safeParse(platform);
+    if (!parsed.success) {
+      throw new ApiClientError('Unsupported integration platform.', 400, 'VALIDATION_ERROR');
+    }
+    const endpoint = PLATFORM_ENDPOINT_MAP[parsed.data];
     return http.get(`/social/${endpoint}`);
   },
 };
