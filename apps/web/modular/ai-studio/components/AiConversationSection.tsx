@@ -23,7 +23,7 @@ interface AiConversationSectionProps {
   onGenerate: () => void;
   isGenerating: boolean;
   canGenerate: boolean;
-  errorMessage?: string | null;
+  instructionsError?: string | null;
 }
 
 const LANGUAGE_LABELS: Record<AILanguage, string> = {
@@ -47,7 +47,7 @@ export function AiConversationSection({
   onGenerate,
   isGenerating,
   canGenerate,
-  errorMessage,
+  instructionsError,
 }: AiConversationSectionProps) {
   const handleAppendQuickPrompt = (chip: string) => {
     const current = customInstructions.trim();
@@ -154,22 +154,23 @@ export function AiConversationSection({
             id="ai-studio-custom-instructions"
             value={customInstructions}
             disabled={isGenerating}
+            aria-invalid={Boolean(instructionsError)}
             onChange={(e) => onCustomInstructionsChange(e.target.value)}
             placeholder="Write your prompt instructions for the AI (e.g., Focus on why we avoided Redis bloat, keep Twitter thread to 3 punchy tweets)..."
-            className="min-h-[180px] w-full flex-1 resize-y rounded-lg border border-input bg-background/60 p-3.5 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+            className={cn(
+              'min-h-[180px] w-full flex-1 resize-y rounded-lg border bg-background/60 p-3.5 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 disabled:opacity-50',
+              instructionsError
+                ? 'border-destructive focus-visible:ring-destructive'
+                : 'border-input focus-visible:ring-ring',
+            )}
           />
+          {instructionsError && (
+            <p role="alert" className="flex items-center gap-1.5 text-xs text-destructive">
+              <AlertCircle className="size-3.5 shrink-0" />
+              <span>{instructionsError}</span>
+            </p>
+          )}
         </div>
-
-        {/* Error Alert */}
-        {errorMessage && (
-          <div
-            role="alert"
-            className="flex items-start gap-2 rounded-lg border border-destructive/40 bg-destructive/10 p-3 text-xs text-destructive"
-          >
-            <AlertCircle className="size-4 shrink-0 mt-0.5" />
-            <span>{errorMessage}</span>
-          </div>
-        )}
       </CardContent>
 
       <CardFooter className="border-t border-border/60 pt-4 pb-4">

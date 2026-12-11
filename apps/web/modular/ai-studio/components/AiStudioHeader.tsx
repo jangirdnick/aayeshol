@@ -1,7 +1,16 @@
 'use client';
 
 import * as React from 'react';
-import { ChevronDown, Globe, RotateCcw, Save, Send, Square, Workflow } from 'lucide-react';
+import {
+  AlertOctagon,
+  ChevronDown,
+  Globe,
+  RotateCcw,
+  Save,
+  Send,
+  Square,
+  Workflow,
+} from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import {
@@ -13,11 +22,17 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { cn } from '@/lib/utils';
+import type { StudioApiError } from '../utils/ai-studio-error.util';
+import { ApiErrorDialog } from './ApiErrorDialog';
 
 interface AiStudioHeaderProps {
   selectedPlatformsCount: number;
   timezone: string;
   isGenerating: boolean;
+  isPublishing?: boolean;
+  apiErrors?: StudioApiError[];
+  onDismissApiError?: (id: string) => void;
+  onClearApiErrors?: () => void;
   onCancelGeneration: () => void;
   onPost: () => void;
   onSaveDraft: () => void;
@@ -28,11 +43,17 @@ export function AiStudioHeader({
   selectedPlatformsCount,
   timezone,
   isGenerating,
+  isPublishing = false,
+  apiErrors = [],
+  onDismissApiError,
+  onClearApiErrors,
   onCancelGeneration,
   onPost,
   onSaveDraft,
   onReset,
 }: AiStudioHeaderProps) {
+  const [isErrorDialogOpen, setIsErrorDialogOpen] = React.useState(false);
+
   return (
     <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border/80 bg-background/95 px-4 md:px-6 py-3 shrink-0">
       <div className="flex items-center gap-3">
@@ -54,6 +75,22 @@ export function AiStudioHeader({
       </div>
 
       <div className="flex items-center gap-3">
+        {apiErrors.length > 0 && (
+          <Button
+            type="button"
+            variant="destructive"
+            size="sm"
+            onClick={() => setIsErrorDialogOpen(true)}
+            aria-label={`Inspect ${apiErrors.length} API error${apiErrors.length === 1 ? '' : 's'}`}
+            className="h-7 rounded-full px-2.5 text-xs font-semibold gap-1.5 cursor-pointer border border-destructive/60 bg-destructive/15 text-destructive hover:bg-destructive/25"
+          >
+            <AlertOctagon className="size-3.5 shrink-0" />
+            <span>
+              {apiErrors.length} {apiErrors.length === 1 ? 'Error' : 'Errors'}
+            </span>
+          </Button>
+        )}
+
         <div className="hidden sm:flex items-center gap-2 text-xs text-muted-foreground">
           <Workflow className="size-3.5 text-primary shrink-0" />
           <span>
@@ -97,10 +134,11 @@ export function AiStudioHeader({
               <DropdownMenuGroup>
                 <DropdownMenuItem
                   onClick={onPost}
+                  disabled={isPublishing}
                   className="gap-2 text-xs focus:bg-blue-400/20 cursor-pointer"
                 >
                   <Send className="size-3.5" />
-                  <span>Post</span>
+                  <span>{isPublishing ? 'Publishing...' : 'Post'}</span>
                 </DropdownMenuItem>
                 <DropdownMenuItem
                   onClick={onSaveDraft}
@@ -124,6 +162,14 @@ export function AiStudioHeader({
           </DropdownMenu>
         )}
       </div>
+
+      <ApiErrorDialog
+        open={isErrorDialogOpen}
+        onOpenChange={setIsErrorDialogOpen}
+        errors={apiErrors}
+        onDismissError={(id) => onDismissApiError?.(id)}
+        onClearAll={() => onClearApiErrors?.()}
+      />
     </header>
   );
 }

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { stripHtmlToText } from '@/components/ui/rich-text-editor';
 import { driveAttachmentsArraySchema } from '@/modular/drive/schemas/drive.schema';
 import {
   AI_TARGET_PLATFORMS,
@@ -62,14 +63,12 @@ export function createPlatformPostItemSchema(platform: AITargetPlatform) {
     content: z
       .string()
       .trim()
-      .min(
-        rule.minChars,
-        `${rule.label} ${rule.unitLabel.toLowerCase()} must be at least ${rule.minChars} character${rule.minChars === 1 ? '' : 's'}.`,
-      )
-      .max(
-        rule.maxChars,
-        `${rule.label} ${rule.unitLabel.toLowerCase()} must not exceed ${rule.maxChars.toLocaleString()} characters.`,
-      ),
+      .refine((val) => stripHtmlToText(val).length >= rule.minChars, {
+        message: `${rule.label} ${rule.unitLabel.toLowerCase()} must be at least ${rule.minChars} character${rule.minChars === 1 ? '' : 's'}.`,
+      })
+      .refine((val) => stripHtmlToText(val).length <= rule.maxChars, {
+        message: `${rule.label} ${rule.unitLabel.toLowerCase()} must not exceed ${rule.maxChars.toLocaleString()} characters.`,
+      }),
     mediaUrl: z
       .string()
       .trim()
@@ -171,17 +170,17 @@ export const aiGenerationSchema = z.object({
   base_content: z
     .string()
     .trim()
-    .min(1, 'Please write at least one platform post before generating.')
-    .max(10000, 'Base content must not exceed 10,000 characters.'),
+    .max(10000, 'Base content must not exceed 10,000 characters.')
+    .optional(),
   platforms: z
     .array(z.enum(AI_TARGET_PLATFORMS))
     .min(1, 'Select at least one target social platform.'),
-  language: z.enum(AI_LANGUAGES).optional().default('english'),
+  language: z.enum(AI_LANGUAGES),
   custom_instructions: z
     .string()
     .trim()
-    .max(2000, 'Custom instructions must not exceed 2000 characters.')
-    .optional(),
+    .min(1, 'Please write prompt / custom instructions before generating.')
+    .max(2000, 'Custom instructions must not exceed 2000 characters.'),
   tone_dna: toneDnaInputSchema.optional(),
   media_urls: z
     .array(z.string().trim().url('Each media URL must be a valid URL.'))

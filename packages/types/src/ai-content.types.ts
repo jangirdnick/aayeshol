@@ -35,16 +35,16 @@ export interface ToneDnaInput {
  * Main request payload sent from the frontend to POST /api/ai-content/generate.
  */
 export interface AiGenerationPayload {
-  /** The core message, raw text, or main idea the user wants to convey */
-  base_content: string;
+  /** Optional core message, raw text, or draft content from platform cards */
+  base_content?: string;
   /** Target social media platforms selected by the user */
   platforms: AITargetPlatform[];
   /** Optional Tone DNA inspiration sources */
   tone_dna?: ToneDnaInput;
   /** Output language ('english', 'hindi', 'hinglish') */
-  language?: AILanguage;
+  language: AILanguage;
   /** Specific rules, constraints, or stylistic preferences the AI must follow */
-  custom_instructions?: string;
+  custom_instructions: string;
   /** Array of Google Drive or asset URLs pointing to attached media */
   media_urls?: string[];
   /** Array of authorized Google Drive file IDs attached for AI vision/context ingestion */

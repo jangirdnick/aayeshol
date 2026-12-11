@@ -31,15 +31,12 @@ function resolveBrowserTimezone(): string {
  */
 function sanitizePayload(payload: AiGenerationPayload): AiGenerationPayload {
   const cleaned: AiGenerationPayload = {
-    base_content: payload.base_content.trim(),
     platforms: payload.platforms,
-    language: payload.language ?? 'english',
+    language: payload.language,
+    custom_instructions: payload.custom_instructions.trim(),
     timezone: payload.timezone?.trim() || resolveBrowserTimezone(),
+    ...(payload.base_content?.trim() ? { base_content: payload.base_content.trim() } : {}),
   };
-
-  if (payload.custom_instructions?.trim()) {
-    cleaned.custom_instructions = payload.custom_instructions.trim();
-  }
 
   if (payload.media_urls && payload.media_urls.length > 0) {
     cleaned.media_urls = payload.media_urls;

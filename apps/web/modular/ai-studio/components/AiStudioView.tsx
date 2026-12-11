@@ -2,6 +2,11 @@
 
 import * as React from 'react';
 import { useGenerateAiContentMutation } from '../hooks';
+import { createDraftSchema, useSaveDraftMutation } from '@/modular/drafts';
+import { publishPostsSchema, usePublishPostsMutation } from '@/modular/posts';
+import { useSocialAccountsQuery } from '@/modular/integrations';
+import { stripHtmlToText } from '@/components/ui/rich-text-editor';
+import { parseStudioApiError, type StudioApiError } from '../utils/ai-studio-error.util';
 import {
   PLATFORM_POST_RULES,
   aiGenerationSchema,
@@ -45,11 +50,39 @@ function isoToDatetimeLocal(isoString?: string, offsetMinutes = 0): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
+const PROVIDER_TO_AI_PLATFORM: Partial<Record<string, AITargetPlatform>> = {
+  X_TWITTER: 'twitter',
+  LINKEDIN: 'linkedin',
+  INSTAGRAM: 'instagram',
+  YOUTUBE: 'youtube',
+};
+
 export function AiStudioView() {
-  const [selectedPlatforms, setSelectedPlatforms] = React.useState<AITargetPlatform[]>([
-    'twitter',
-    'linkedin',
-  ]);
+  const {
+    data: socialAccounts = [],
+    isLoading: isLoadingAccounts,
+    isSuccess: hasLoadedAccounts,
+  } = useSocialAccountsQuery();
+
+  const connectedPlatforms = React.useMemo<AITargetPlatform[]>(() => {
+    const set = new Set<AITargetPlatform>();
+    for (const acc of socialAccounts) {
+      const mapped = PROVIDER_TO_AI_PLATFORM[acc.provider];
+      if (mapped) set.add(mapped);
+    }
+    return Array.from(set);
+  }, [socialAccounts]);
+
+  const [selectedPlatforms, setSelectedPlatforms] = React.useState<AITargetPlatform[]>([]);
+
+  React.useEffect(() => {
+    if (!hasLoadedAccounts) return;
+    setSelectedPlatforms((prev) => {
+      const valid = prev.filter((p) => connectedPlatforms.includes(p));
+      if (valid.length > 0) return valid;
+      return connectedPlatforms.slice(0, 2);
+    });
+  }, [hasLoadedAccounts, connectedPlatforms]);
   const [platformPosts, setPlatformPosts] = React.useState<PlatformPostsMap>(
     createDefaultPlatformPosts,
   );
@@ -59,7 +92,17 @@ export function AiStudioView() {
   const [customInstructions, setCustomInstructions] = React.useState('');
   const [toneDna, setToneDna] = React.useState<ToneDnaInput>({});
   const [toneDnaDriveFiles, setToneDnaDriveFiles] = React.useState<DriveMediaItem[]>([]);
-  const [validationError, setValidationError] = React.useState<string | null>(null);
+  const [formError, setFormError] = React.useState<{
+    target: 'workspace' | 'instructions';
+    message: string;
+  } | null>(null);
+  const [apiErrors, setApiErrors] = React.useState<StudioApiError[]>([]);
+  const [publishNotice, setPublishNotice] = React.useState<string | null>(null);
+
+  const pushApiError = React.useCallback((err: unknown, source: string) => {
+    const parsed = parseStudioApiError(err, source);
+    setApiErrors((prev) => [parsed, ...prev]);
+  }, []);
 
   const timezone = React.useMemo(() => {
     try {
@@ -72,10 +115,12 @@ export function AiStudioView() {
   const {
     mutate,
     isPending,
-    error,
     reset: resetMutation,
     cancel,
   } = useGenerateAiContentMutation({
+    onError: (err) => {
+      pushApiError(err, 'ai-content');
+    },
     onSuccess: (response) => {
       if (!response.success || !response.data) return;
 
@@ -132,15 +177,22 @@ export function AiStudioView() {
         return next;
       });
 
-      setValidationError(null);
+      setFormError(null);
     },
   });
 
   const handleTogglePlatform = (platform: AITargetPlatform) => {
+    if (!connectedPlatforms.includes(platform)) {
+      setFormError({
+        target: 'workspace',
+        message: `Connect ${platform} in Integrations before selecting it.`,
+      });
+      return;
+    }
     setSelectedPlatforms((prev) =>
       prev.includes(platform) ? prev.filter((item) => item !== platform) : [...prev, platform],
     );
-    if (validationError) setValidationError(null);
+    if (formError?.target === 'workspace') setFormError(null);
   };
 
   const handleSavePlatformPosts = (platform: AITargetPlatform, posts: PlatformPostItem[]) => {
@@ -148,11 +200,11 @@ export function AiStudioView() {
       ...prev,
       [platform]: posts,
     }));
-    if (validationError) setValidationError(null);
+    if (formError?.target === 'workspace') setFormError(null);
   };
 
   const handleReset = () => {
-    setSelectedPlatforms(['twitter', 'linkedin']);
+    setSelectedPlatforms(connectedPlatforms.slice(0, 2));
     setPlatformPosts(createDefaultPlatformPosts());
     setPlatformSchedules({});
     setGeneratedTitle(null);
@@ -160,35 +212,213 @@ export function AiStudioView() {
     setCustomInstructions('');
     setToneDna({});
     setToneDnaDriveFiles([]);
-    setValidationError(null);
+    setFormError(null);
+    setApiErrors([]);
+    setPublishNotice(null);
     resetMutation();
   };
 
-  const handleSaveDraft = () => {
-    try {
-      localStorage.setItem(
-        'aayeshol:ai-studio:draft',
-        JSON.stringify({
-          selectedPlatforms,
-          platformPosts,
-          platformSchedules,
-          generatedTitle,
-          language,
-          customInstructions,
-          toneDna,
-          savedAt: new Date().toISOString(),
-        }),
-      );
-    } catch {
-      // Ignore storage quota errors
+  const saveDraftMutation = useSaveDraftMutation();
+  const publishPostsMutation = usePublishPostsMutation();
+
+  const handlePublishPosts = () => {
+    setFormError(null);
+    setPublishNotice(null);
+
+    if (connectedPlatforms.length === 0) {
+      setFormError({
+        target: 'workspace',
+        message: 'Connect at least one social platform in Integrations before posting.',
+      });
+      return;
     }
+
+    if (selectedPlatforms.length === 0) {
+      setFormError({
+        target: 'workspace',
+        message: 'Select at least one connected platform to publish.',
+      });
+      return;
+    }
+
+    const postsToPublish: Partial<
+      Record<
+        AITargetPlatform,
+        Array<{
+          id?: string;
+          content: string;
+          title?: string;
+          mediaUrl?: string;
+          driveFileIds?: string[];
+          scheduledAt?: string;
+        }>
+      >
+    > = {};
+
+    let totalItems = 0;
+
+    for (const platform of selectedPlatforms) {
+      const items = (platformPosts[platform] ?? []).filter(
+        (p) =>
+          stripHtmlToText(p.content).length > 0 ||
+          Boolean(p.mediaUrl?.trim()) ||
+          Boolean(p.driveFiles?.length),
+      );
+      if (items.length === 0) continue;
+
+      const check = validatePlatformPosts(platform, items);
+      if (!check.valid) {
+        const firstErr = Object.values(check.itemErrors)[0];
+        setFormError({
+          target: 'workspace',
+          message:
+            check.listError ??
+            firstErr?.content ??
+            firstErr?.mediaUrl ??
+            firstErr?.scheduledAt ??
+            `Please fix validation issues in your ${PLATFORM_POST_RULES[platform].label} post(s).`,
+        });
+        return;
+      }
+
+      postsToPublish[platform] = items.map((item) => ({
+        id: item.id,
+        content: item.content,
+        title: generatedTitle?.trim() || undefined,
+        mediaUrl: item.mediaUrl?.trim() || undefined,
+        driveFileIds: item.driveFiles?.map((f) => f.id) ?? undefined,
+        scheduledAt: item.scheduledAt?.trim()
+          ? new Date(item.scheduledAt.trim()).toISOString()
+          : undefined,
+      }));
+      totalItems += items.length;
+    }
+
+    if (totalItems === 0) {
+      setFormError({
+        target: 'workspace',
+        message: 'Add content or media to at least one platform card before posting.',
+      });
+      return;
+    }
+
+    const parsed = publishPostsSchema.safeParse({
+      title: generatedTitle?.trim() || undefined,
+      timezone,
+      platforms: Object.keys(postsToPublish) as AITargetPlatform[],
+      posts: postsToPublish,
+    });
+
+    if (!parsed.success) {
+      setFormError({
+        target: 'workspace',
+        message: parsed.error.issues[0]?.message ?? 'Invalid publish payload.',
+      });
+      return;
+    }
+
+    publishPostsMutation.mutate(parsed.data, {
+      onSuccess: (res) => {
+        const failedItems = res.results.filter((r) => r.status === 'FAILED');
+        for (const failed of failedItems) {
+          pushApiError(failed.error ?? 'Publishing failed.', failed.platform);
+        }
+
+        const parts: string[] = [];
+        if (res.liveCount > 0) parts.push(`${res.liveCount} published live`);
+        if (res.scheduledCount > 0) parts.push(`${res.scheduledCount} scheduled`);
+        if (parts.length > 0) {
+          setPublishNotice(parts.join(' • '));
+        }
+      },
+      onError: (err) => {
+        pushApiError(err, 'posts');
+      },
+    });
+  };
+
+  const handleSaveDraft = () => {
+    setFormError(null);
+
+    if (connectedPlatforms.length === 0) {
+      setFormError({
+        target: 'workspace',
+        message: 'Connect at least one social platform in Integrations before saving a draft.',
+      });
+      return;
+    }
+
+    if (selectedPlatforms.length === 0) {
+      setFormError({
+        target: 'workspace',
+        message: 'Select at least one connected platform to save a draft.',
+      });
+      return;
+    }
+
+    const postsToSave: Partial<Record<AITargetPlatform, PlatformPostItem[]>> = {};
+    for (const platform of selectedPlatforms) {
+      postsToSave[platform] = platformPosts[platform] ?? [];
+    }
+
+    const hasAnyContent = Object.values(postsToSave).some((items) =>
+      items?.some(
+        (item) =>
+          item.content.trim().length > 0 ||
+          Boolean(item.mediaUrl?.trim()) ||
+          Boolean(item.driveFiles?.length),
+      ),
+    );
+
+    if (!hasAnyContent) {
+      setFormError({
+        target: 'workspace',
+        message: 'Add content or media to at least one post before saving a draft.',
+      });
+      return;
+    }
+
+    const parsed = createDraftSchema.safeParse({
+      title: generatedTitle?.trim() || undefined,
+      platforms: selectedPlatforms,
+      posts: postsToSave,
+    });
+
+    if (!parsed.success) {
+      setFormError({
+        target: 'workspace',
+        message: parsed.error.issues[0]?.message ?? 'Invalid draft payload.',
+      });
+      return;
+    }
+
+    saveDraftMutation.mutate(parsed.data, {
+      onSuccess: () => {
+        setPublishNotice('Draft saved successfully');
+      },
+      onError: (err) => {
+        pushApiError(err, 'drafts');
+      },
+    });
   };
 
   const handleGenerate = () => {
-    setValidationError(null);
+    setFormError(null);
+    setPublishNotice(null);
+
+    if (connectedPlatforms.length === 0) {
+      setFormError({
+        target: 'workspace',
+        message: 'Connect at least one social platform in Integrations before generating AI posts.',
+      });
+      return;
+    }
 
     if (selectedPlatforms.length === 0) {
-      setValidationError('Select at least one target social platform.');
+      setFormError({
+        target: 'workspace',
+        message: 'Select at least one target social platform.',
+      });
       return;
     }
 
@@ -201,13 +431,15 @@ export function AiStudioView() {
       const check = validatePlatformPosts(platform, posts);
       if (!check.valid) {
         const firstItemError = Object.values(check.itemErrors)[0];
-        const msg =
-          check.listError ??
-          firstItemError?.content ??
-          firstItemError?.mediaUrl ??
-          firstItemError?.scheduledAt ??
-          `Please fix validation issues in your ${PLATFORM_POST_RULES[platform].label} post(s).`;
-        setValidationError(msg);
+        setFormError({
+          target: 'workspace',
+          message:
+            check.listError ??
+            firstItemError?.content ??
+            firstItemError?.mediaUrl ??
+            firstItemError?.scheduledAt ??
+            `Please fix validation issues in your ${PLATFORM_POST_RULES[platform].label} post(s).`,
+        });
         return;
       }
     }
@@ -222,16 +454,16 @@ export function AiStudioView() {
       })
       .filter((section): section is string => Boolean(section));
 
-    // Support both draft-first (platform cards) and prompt-first (custom instructions) workflows
-    const baseContent =
-      filledSections.length > 0 ? filledSections.join('\n\n') : customInstructions.trim();
-
-    if (!baseContent) {
-      setValidationError(
-        'Write at least one platform post or enter your prompt instructions before generating.',
-      );
+    const instructions = customInstructions.trim();
+    if (!instructions) {
+      setFormError({
+        target: 'instructions',
+        message: 'Please enter your prompt / custom instructions before generating.',
+      });
       return;
     }
+
+    const baseContent = filledSections.length > 0 ? filledSections.join('\n\n') : undefined;
 
     const aggregatedMediaUrls = Array.from(
       new Set(
@@ -258,7 +490,7 @@ export function AiStudioView() {
       base_content: baseContent,
       platforms: selectedPlatforms,
       language,
-      custom_instructions: customInstructions || undefined,
+      custom_instructions: instructions,
       media_urls: aggregatedMediaUrls.length > 0 ? aggregatedMediaUrls : undefined,
       drive_file_ids: aggregatedDriveFileIds.length > 0 ? aggregatedDriveFileIds : undefined,
       tone_dna:
@@ -272,14 +504,16 @@ export function AiStudioView() {
     });
 
     if (!parsed.success) {
-      setValidationError(parsed.error.issues[0]?.message ?? 'Please check your input fields.');
+      setFormError({
+        target: 'instructions',
+        message: parsed.error.issues[0]?.message ?? 'Please check your input fields.',
+      });
       return;
     }
 
     mutate(parsed.data);
   };
 
-  const activeError = validationError ?? (error instanceof Error ? error.message : null);
   const hasAnyInput =
     customInstructions.trim().length > 0 ||
     selectedPlatforms.some((platform) =>
@@ -293,8 +527,12 @@ export function AiStudioView() {
         selectedPlatformsCount={selectedPlatforms.length}
         timezone={timezone}
         isGenerating={isPending}
+        isPublishing={publishPostsMutation.isPending}
+        apiErrors={apiErrors}
+        onDismissApiError={(id) => setApiErrors((prev) => prev.filter((item) => item.id !== id))}
+        onClearApiErrors={() => setApiErrors([])}
         onCancelGeneration={cancel}
-        onPost={handleGenerate}
+        onPost={handlePublishPosts}
         onSaveDraft={handleSaveDraft}
         onReset={handleReset}
       />
@@ -305,13 +543,21 @@ export function AiStudioView() {
             <div className="lg:h-[calc(100%-150px-1rem)] min-h-0">
               <PostComposerSection
                 selectedPlatforms={selectedPlatforms}
+                connectedPlatforms={connectedPlatforms}
+                isLoadingAccounts={isLoadingAccounts}
                 onTogglePlatform={handleTogglePlatform}
                 platformPosts={platformPosts}
                 onSavePlatformPosts={handleSavePlatformPosts}
                 platformSchedules={platformSchedules}
                 generatedTitle={generatedTitle}
+                failedPlatforms={apiErrors
+                  .map((e) => e.source)
+                  .filter((s): s is AITargetPlatform =>
+                    ['twitter', 'linkedin', 'instagram', 'youtube'].includes(s),
+                  )}
                 isGenerating={isPending}
-                validationError={validationError}
+                validationError={formError?.target === 'workspace' ? formError.message : null}
+                publishNotice={publishNotice}
               />
             </div>
 
@@ -329,11 +575,14 @@ export function AiStudioView() {
               language={language}
               onLanguageChange={setLanguage}
               customInstructions={customInstructions}
-              onCustomInstructionsChange={setCustomInstructions}
+              onCustomInstructionsChange={(val) => {
+                setCustomInstructions(val);
+                if (formError?.target === 'instructions') setFormError(null);
+              }}
               onGenerate={handleGenerate}
               isGenerating={isPending}
               canGenerate={canGenerate}
-              errorMessage={activeError}
+              instructionsError={formError?.target === 'instructions' ? formError.message : null}
             />
           </div>
         </div>

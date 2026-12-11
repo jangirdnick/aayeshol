@@ -1,5 +1,12 @@
-import { Injectable, Logger, InternalServerErrorException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  InternalServerErrorException,
+  Logger,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { AI_PLATFORM_TO_PRISMA } from '../drafts/drafts.constants.js';
 import { AiGenerationPayloadDto } from './dto/generate-content.dto.js';
 import { AiContentContextService } from './context/ai-context.service.js';
 import { ContentIngestionService } from './ingestion/content-ingestion.service.js';
@@ -30,6 +37,7 @@ export class AIContentService {
 
   constructor(
     private readonly configService: ConfigService,
+    private readonly prisma: PrismaService,
     private readonly aiContextService: AiContentContextService,
     private readonly ingestionService: ContentIngestionService,
     private readonly auxAgent: AuxContextAgent,
@@ -57,8 +65,34 @@ export class AIContentService {
       `Starting AI generation pipeline for platforms: [${payload.platforms.join(', ')}]`,
     );
 
+    // 0. Enforce that all target platforms are connected in Integrations for this user
+    if (userId) {
+      const requiredProviders = [
+        ...new Set(payload.platforms.map((p) => AI_PLATFORM_TO_PRISMA[p])),
+      ];
+      const connectedAccounts = await this.prisma.socialAccount.findMany({
+        where: { userId, provider: { in: requiredProviders } },
+        select: { provider: true },
+      });
+      const connectedSet = new Set(connectedAccounts.map((a) => a.provider));
+      const missingPlatforms = payload.platforms.filter(
+        (p) => !connectedSet.has(AI_PLATFORM_TO_PRISMA[p]),
+      );
+
+      if (missingPlatforms.length > 0) {
+        throw new BadRequestException(
+          `Connect your ${missingPlatforms.join(', ')} account(s) in Integrations before generating AI posts.`,
+        );
+      }
+    }
+
+    const effectiveBaseContent = payload.base_content?.trim() || payload.custom_instructions.trim();
+
     // 1. Initialize Request-Scoped RAM Context
-    this.aiContextService.initContext(payload);
+    this.aiContextService.initContext({
+      ...payload,
+      base_content: effectiveBaseContent,
+    });
 
     // 2. Multimodal Media Analysis (if URLs or authorized Drive file IDs are attached)
     const hasMediaUrls = Boolean(payload.media_urls && payload.media_urls.length > 0);
@@ -81,7 +115,7 @@ export class AIContentService {
     this.logger.log('[Priority 1] Synthesizing Master Title and Tone DNA...');
     const p1Output = await this.auxAgent.analyze({
       userId,
-      base_content: payload.base_content,
+      base_content: effectiveBaseContent,
       platforms: payload.platforms,
       language: payload.language,
       custom_instructions: payload.custom_instructions,
