@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { DriveModule } from '../drive/drive.module.js';
+import { PrismaModule } from '../prisma/prisma.module.js';
 import { AIContentController } from './ai-content.controller.js';
 import { AIContentService } from './ai-content.service.js';
 import { AiContentContextService } from './context/ai-context.service.js';
@@ -18,7 +19,7 @@ import { SchedulerAgent } from './agents/priority-3/scheduler.agent.js';
  * AIContentModule manages multi-agent social media generation across 3 execution priorities.
  */
 @Module({
-  imports: [ConfigModule, DriveModule],
+  imports: [ConfigModule, PrismaModule, DriveModule],
   controllers: [AIContentController],
   providers: [
     AIContentService,

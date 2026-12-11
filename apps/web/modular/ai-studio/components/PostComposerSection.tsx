@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import Link from 'next/link';
 import {
   AlertCircle,
   CalendarClock,
@@ -20,6 +21,7 @@ import {
   CardTitle,
 } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
+import { stripHtmlToText } from '@/components/ui/rich-text-editor';
 import { PlatformBrandIcon } from '@/modular/integrations/components/PlatformBrandIcon';
 import type { SupportedPlatformId } from '@/modular/integrations/types';
 import { PLATFORM_POST_RULES, validatePlatformPosts } from '../schemas/ai-studio.schema';
@@ -33,6 +35,8 @@ import { PlatformPostDialog } from './PlatformPostDialog';
 
 interface PostComposerSectionProps {
   selectedPlatforms: AITargetPlatform[];
+  connectedPlatforms: AITargetPlatform[];
+  isLoadingAccounts?: boolean;
   onTogglePlatform: (platform: AITargetPlatform) => void;
   platformPosts: PlatformPostsMap;
   onSavePlatformPosts: (
@@ -41,9 +45,60 @@ interface PostComposerSectionProps {
   ) => void;
   platformSchedules?: PlatformScheduleMap;
   generatedTitle?: string | null;
+  failedPlatforms?: AITargetPlatform[];
   isGenerating: boolean;
   validationError?: string | null;
+  publishNotice?: string | null;
 }
+
+const PLATFORM_CARD_LAYOUT: Record<
+  AITargetPlatform,
+  {
+    colSpan: string;
+    cardClass: string;
+    previewClass: string;
+    badgeClass: string;
+    lineClamp: string;
+    formatLabel: string;
+  }
+> = {
+  twitter: {
+    colSpan: 'md:col-span-5',
+    cardClass:
+      'rounded-2xl border-foreground/20 bg-background/80 hover:border-foreground/40 hover:bg-foreground/[0.03]',
+    previewClass: 'min-h-[60px] rounded-xl border-foreground/15',
+    badgeClass: 'border-foreground/25 bg-foreground/10 text-foreground',
+    lineClamp: 'line-clamp-2',
+    formatLabel: 'Thread Card',
+  },
+  linkedin: {
+    colSpan: 'md:col-span-7',
+    cardClass:
+      'rounded-xl border-[#0A66C2]/40 bg-[#0A66C2]/[0.04] hover:border-[#0A66C2]/65 hover:bg-[#0A66C2]/[0.07]',
+    previewClass: 'min-h-[78px] rounded-md border-[#0A66C2]/25',
+    badgeClass: 'border-[#0A66C2]/45 bg-[#0A66C2]/15 text-[#70B5F9]',
+    lineClamp: 'line-clamp-3',
+    formatLabel: 'B2B Editorial',
+  },
+  instagram: {
+    colSpan: 'md:col-span-5',
+    cardClass:
+      'rounded-2xl border-[#E1306C]/35 bg-[#E1306C]/[0.04] hover:border-[#E1306C]/60 hover:bg-[#E1306C]/[0.07]',
+    previewClass: 'min-h-[68px] rounded-lg border-[#E1306C]/25',
+    badgeClass: 'border-[#E1306C]/45 bg-[#E1306C]/15 text-[#F472B6]',
+    lineClamp: 'line-clamp-2',
+    formatLabel: 'Visual Caption',
+  },
+  youtube: {
+    colSpan: 'md:col-span-7',
+    cardClass:
+      'rounded-xl border-[#FF0000]/35 bg-[#FF0000]/[0.04] hover:border-[#FF0000]/60 hover:bg-[#FF0000]/[0.07]',
+    previewClass: 'min-h-[78px] rounded-md border-[#FF0000]/25',
+    badgeClass: 'border-[#FF0000]/45 bg-[#FF0000]/15 text-[#F87171]',
+    lineClamp: 'line-clamp-3',
+    formatLabel: 'Video & Chapters',
+  },
+};
 
 const PLATFORM_META: Record<
   AITargetPlatform,
@@ -57,13 +112,17 @@ const PLATFORM_META: Record<
 
 export function PostComposerSection({
   selectedPlatforms,
+  connectedPlatforms,
+  isLoadingAccounts = false,
   onTogglePlatform,
   platformPosts,
   onSavePlatformPosts,
   platformSchedules,
   generatedTitle,
+  failedPlatforms = [],
   isGenerating,
   validationError,
+  publishNotice,
 }: PostComposerSectionProps) {
   const [activeDialogPlatform, setActiveDialogPlatform] = React.useState<AITargetPlatform | null>(
     null,
@@ -81,7 +140,12 @@ export function PostComposerSection({
 
   return (
     <>
-      <Card className="flex flex-col h-fit border-border/80 bg-card">
+      <Card
+        className={cn(
+          'flex flex-col h-fit bg-card',
+          validationError ? 'border-destructive/60' : 'border-border/80',
+        )}
+      >
         <CardHeader className="border-b border-border/60 pb-4">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
@@ -115,17 +179,23 @@ export function PostComposerSection({
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               {AI_TARGET_PLATFORMS.map((platform) => {
                 const meta = PLATFORM_META[platform];
-                const isSelected = selectedPlatforms.includes(platform);
+                const isConnected = connectedPlatforms.includes(platform);
+                const isSelected = isConnected && selectedPlatforms.includes(platform);
 
                 return (
                   <button
                     key={platform}
                     type="button"
-                    disabled={isGenerating}
+                    disabled={isGenerating || isLoadingAccounts || !isConnected}
                     onClick={() => onTogglePlatform(platform)}
                     aria-pressed={isSelected}
+                    title={
+                      !isLoadingAccounts && !isConnected
+                        ? `Connect ${meta.label} in Integrations first`
+                        : undefined
+                    }
                     className={cn(
-                      'flex items-center gap-2.5 rounded-lg border p-2.5 text-left transition-all cursor-pointer disabled:opacity-50',
+                      'flex items-center gap-2.5 rounded-lg border p-2.5 text-left transition-all cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed',
                       isSelected
                         ? 'border-primary/60 bg-primary/10 shadow-xs'
                         : 'border-border/70 bg-muted/20 hover:border-border hover:bg-muted/40',
@@ -137,7 +207,7 @@ export function PostComposerSection({
                         {meta.label}
                       </span>
                       <span className="text-[10px] text-muted-foreground truncate">
-                        {meta.hint}
+                        {!isLoadingAccounts && !isConnected ? 'Not connected' : meta.hint}
                       </span>
                     </div>
                     {isSelected && (
@@ -160,19 +230,49 @@ export function PostComposerSection({
               </span>
             </div>
 
-            {selectedPlatforms.length > 0 ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            {!isLoadingAccounts && connectedPlatforms.length === 0 ? (
+              <div className="flex flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-border/80 bg-muted/15 py-10 px-4 text-center">
+                <p className="text-xs font-medium text-foreground">
+                  No social platforms connected yet.
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  Connect at least one social account before generating AI posts or saving drafts.
+                </p>
+                <Link
+                  href="/dashboard/integrations"
+                  className="mt-1 inline-flex items-center rounded-md bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 transition-colors"
+                >
+                  Connect in Integrations
+                </Link>
+              </div>
+            ) : selectedPlatforms.length > 0 ? (
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
                 {selectedPlatforms.map((platform) => {
                   const meta = PLATFORM_META[platform];
+                  const cardStyle = PLATFORM_CARD_LAYOUT[platform];
                   const rule = PLATFORM_POST_RULES[platform];
                   const posts = platformPosts[platform] ?? [];
-                  const nonEmptyCount = posts.filter((p) => p.content.trim().length > 0).length;
+                  const nonEmptyCount = posts.filter(
+                    (p) => stripHtmlToText(p.content).length > 0,
+                  ).length;
+                  const mediaCount = posts.reduce(
+                    (acc, p) => acc + (p.driveFiles?.length ?? 0) + (p.mediaUrl?.trim() ? 1 : 0),
+                    0,
+                  );
                   const validation = validatePlatformPosts(platform, posts);
-                  const firstPreview = posts.find((p) => p.content.trim().length > 0)?.content;
+                  const rawPreview = posts.find(
+                    (p) => stripHtmlToText(p.content).length > 0,
+                  )?.content;
+                  const firstPreview = rawPreview ? stripHtmlToText(rawPreview) : undefined;
                   const aiSchedule = platformSchedules?.[platform];
+                  const firstManualSchedule = posts.find((p) =>
+                    Boolean(p.scheduledAt?.trim()),
+                  )?.scheduledAt;
                   const manualScheduledCount = posts.filter((p) =>
                     Boolean(p.scheduledAt?.trim()),
                   ).length;
+                  const hasPlatformError =
+                    failedPlatforms.includes(platform) || (nonEmptyCount > 0 && !validation.valid);
 
                   return (
                     <button
@@ -181,55 +281,89 @@ export function PostComposerSection({
                       disabled={isGenerating}
                       onClick={() => setActiveDialogPlatform(platform)}
                       className={cn(
-                        'group flex flex-col justify-between gap-3 rounded-lg border p-4 text-left transition-all cursor-pointer disabled:opacity-50',
-                        validation.valid
-                          ? 'border-emerald-500/35 bg-emerald-500/5 hover:border-emerald-500/60'
-                          : 'border-border/80 bg-muted/20 hover:border-primary/50 hover:bg-muted/35',
+                        'group col-span-1 flex flex-col justify-between gap-3 rounded-xl border p-4 text-left transition-all cursor-pointer disabled:opacity-50',
+                        selectedPlatforms.length === 1 ? 'md:col-span-12' : cardStyle.colSpan,
+                        hasPlatformError
+                          ? 'border-destructive/65 bg-destructive/[0.06] hover:border-destructive'
+                          : validation.valid
+                            ? 'border-emerald-500/45 bg-emerald-500/[0.06] hover:border-emerald-400/70'
+                            : cardStyle.cardClass,
                       )}
                     >
                       <div className="flex items-start justify-between gap-2 w-full">
                         <div className="flex items-center gap-2.5 min-w-0">
                           <PlatformBrandIcon
                             platform={meta.brandId}
-                            className="size-9 rounded-lg"
+                            className="size-9 rounded-lg shrink-0"
                           />
                           <div className="flex flex-col min-w-0">
                             <span className="text-xs font-semibold text-foreground truncate">
                               {meta.label}
                             </span>
-                            <span className="text-[11px] text-muted-foreground">
-                              {posts.length} {rule.unitLabel.toLowerCase()}
-                              {posts.length === 1 ? '' : 's'} • max {rule.maxChars} chars
+                            <span className="text-[11px] text-muted-foreground truncate">
+                              {cardStyle.formatLabel} • {posts.length}{' '}
+                              {rule.unitLabel.toLowerCase()}
+                              {posts.length === 1 ? '' : 's'}
                             </span>
                           </div>
                         </div>
 
-                        {validation.valid ? (
-                          <Badge
-                            variant="outline"
-                            className="gap-1 rounded-full text-[10px] border-emerald-500/35 bg-emerald-500/10 text-emerald-400 shrink-0"
-                          >
-                            <CheckCircle2 className="size-3" />
-                            <span>Ready</span>
-                          </Badge>
-                        ) : (
-                          <Badge
-                            variant="outline"
-                            className="rounded-full text-[10px] border-border/70 text-muted-foreground shrink-0"
-                          >
-                            {nonEmptyCount > 0 ? 'Needs review' : 'Empty'}
-                          </Badge>
-                        )}
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {mediaCount > 0 && (
+                            <Badge
+                              variant="outline"
+                              className="rounded-full text-[10px] border-border/70 text-muted-foreground"
+                            >
+                              {mediaCount} media
+                            </Badge>
+                          )}
+                          {hasPlatformError ? (
+                            <Badge
+                              variant="outline"
+                              className="gap-1 rounded-full text-[10px] border-destructive/50 bg-destructive/15 text-destructive"
+                            >
+                              <AlertCircle className="size-3" />
+                              <span>
+                                {failedPlatforms.includes(platform) ? 'Failed' : 'Invalid'}
+                              </span>
+                            </Badge>
+                          ) : validation.valid ? (
+                            <Badge
+                              variant="outline"
+                              className="gap-1 rounded-full text-[10px] border-emerald-500/35 bg-emerald-500/10 text-emerald-400"
+                            >
+                              <CheckCircle2 className="size-3" />
+                              <span>Ready</span>
+                            </Badge>
+                          ) : (
+                            <Badge
+                              variant="outline"
+                              className={cn('rounded-full text-[10px]', cardStyle.badgeClass)}
+                            >
+                              Empty
+                            </Badge>
+                          )}
+                        </div>
                       </div>
 
-                      <div className="rounded-md border border-border/60 bg-background/60 px-3 py-2.5 min-h-[58px] w-full">
+                      <div
+                        className={cn(
+                          'border bg-background/65 px-3 py-2.5 w-full',
+                          cardStyle.previewClass,
+                        )}
+                      >
                         {firstPreview ? (
-                          <p className="text-xs text-foreground line-clamp-2 whitespace-pre-wrap">
+                          <p
+                            className={cn(
+                              'text-xs text-foreground whitespace-pre-wrap',
+                              cardStyle.lineClamp,
+                            )}
+                          >
                             {firstPreview}
                           </p>
                         ) : (
                           <p className="text-xs text-muted-foreground italic">
-                            Click to write {rule.label} {rule.unitLabel.toLowerCase()}s...
+                            Click to compose styled {rule.label} {rule.unitLabel.toLowerCase()}s...
                           </p>
                         )}
                       </div>
@@ -239,7 +373,20 @@ export function PostComposerSection({
                           <span className="shrink-0">
                             {nonEmptyCount}/{posts.length} filled
                           </span>
-                          {aiSchedule ? (
+                          {manualScheduledCount > 0 && firstManualSchedule ? (
+                            <span className="inline-flex items-center gap-1 text-primary font-medium truncate">
+                              <CalendarClock className="size-3 shrink-0" />
+                              <span className="truncate">
+                                {new Date(firstManualSchedule).toLocaleString([], {
+                                  month: 'short',
+                                  day: 'numeric',
+                                  hour: '2-digit',
+                                  minute: '2-digit',
+                                })}
+                                {manualScheduledCount > 1 ? ` (+${manualScheduledCount - 1})` : ''}
+                              </span>
+                            </span>
+                          ) : aiSchedule ? (
                             <span
                               title={aiSchedule.reason}
                               className="inline-flex items-center gap-1 text-emerald-400 font-medium truncate"
@@ -251,11 +398,6 @@ export function PostComposerSection({
                                   ({aiSchedule.thread_gap_minutes}m gap)
                                 </span>
                               ) : null}
-                            </span>
-                          ) : manualScheduledCount > 0 ? (
-                            <span className="inline-flex items-center gap-1 text-primary font-medium truncate">
-                              <CalendarClock className="size-3 shrink-0" />
-                              <span>{manualScheduledCount} scheduled</span>
                             </span>
                           ) : null}
                         </div>
@@ -286,6 +428,16 @@ export function PostComposerSection({
               >
                 <AlertCircle className="size-4 shrink-0" />
                 <span>{validationError}</span>
+              </div>
+            )}
+
+            {publishNotice && (
+              <div
+                role="status"
+                className="flex items-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-400"
+              >
+                <CheckCircle2 className="size-4 shrink-0" />
+                <span>{publishNotice}</span>
               </div>
             )}
           </div>

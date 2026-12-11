@@ -145,16 +145,21 @@ model SocialToken {
 /// Social Media Post Execution & Scheduling Model.
 /// Stores post text, attached media, target platform, publish schedules, and execution state.
 model SocialPost {
-  id           String     @id @default(cuid())
-  title        String?    /// Optional title (e.g. YouTube video title)
-  content      String     @db.Text /// Main caption/body content
-  mediaUrls    String[]   /// Attached Google Drive / CDN media URLs
-  platform     Platform
-  status       PostStatus @default(DRAFT)
-  publishAt    DateTime?  /// Scheduled date & time for automated background worker execution
-  failedReason String?    @db.Text /// Detailed error message if background worker execution fails
-  createdAt    DateTime   @default(now())
-  updatedAt    DateTime   @updatedAt
+  id            String     @id @default(cuid())
+  title         String?    /// Optional title (e.g. YouTube video title)
+  content       String     @db.Text /// Main caption/body content
+  mediaUrls     String[]   /// Attached CDN / external media URLs
+  driveFileIds  String[]   @default([]) /// Attached Google Drive file IDs
+  platform      Platform
+  status        PostStatus @default(DRAFT)
+  publishAt     DateTime?  /// Scheduled date & time for automated background worker execution
+  threadGroupId  String?    /// Shared group ID for multi-post / thread drafts saved together
+  threadOrder    Int        @default(0) /// Ordering index within a thread/draft group
+  externalPostId String?    /// Remote platform post/tweet/media/video ID returned upon publish
+  externalUrl    String?    /// Public permalink URL to the published post (when available)
+  failedReason   String?    @db.Text /// Detailed error message if background worker execution fails
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
 
   userId String
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -164,6 +169,7 @@ model SocialPost {
 
   /// Composite index for fast background worker polling of scheduled posts
   @@index([status, publishAt])
-  @@index([userId])
+  @@index([userId, status, updatedAt])
+  @@index([threadGroupId])
   @@index([accountId])
 }

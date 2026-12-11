@@ -8,6 +8,7 @@ import {
   ArrayMaxSize,
   IsNotEmpty,
   Matches,
+  MaxLength,
   ValidateNested,
 } from 'class-validator';
 import type {
@@ -61,9 +62,9 @@ export class ToneDnaInputDto implements ToneDnaInput {
  * Validated DTO for generating platform-tailored social media content in AI Studio.
  */
 export class AiGenerationPayloadDto implements AiGenerationPayload {
+  @IsOptional()
   @IsString()
-  @IsNotEmpty()
-  base_content!: string;
+  base_content?: string;
 
   @IsArray()
   @ArrayNotEmpty()
@@ -75,13 +76,13 @@ export class AiGenerationPayloadDto implements AiGenerationPayload {
   @Type(() => ToneDnaInputDto)
   tone_dna?: ToneDnaInputDto;
 
-  @IsOptional()
   @IsIn(AI_LANGUAGES)
-  language?: AILanguage = 'english';
+  language!: AILanguage;
 
-  @IsOptional()
   @IsString()
-  custom_instructions?: string;
+  @IsNotEmpty()
+  @MaxLength(2000)
+  custom_instructions!: string;
 
   @IsOptional()
   @IsArray()

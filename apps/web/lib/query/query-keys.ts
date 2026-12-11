@@ -57,6 +57,13 @@ export const queryKeys = {
       [...queryKeys.analytics.all, 'overview', timeRange ?? '30d'] as const,
   },
 
+  /** Saved AI Studio post drafts */
+  drafts: {
+    all: ['drafts'] as const,
+    list: () => [...queryKeys.drafts.all, 'list'] as const,
+    detail: (id: string) => [...queryKeys.drafts.all, 'detail', id] as const,
+  },
+
   /** AI Studio content generation & scheduling */
   aiStudio: {
     all: ['ai-studio'] as const,

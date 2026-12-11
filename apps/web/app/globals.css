@@ -129,3 +129,67 @@
     @apply font-sans;
   }
 }
+
+/* Quill Snow Dark-Mode Overrides */
+.aayeshol-quill-wrapper .ql-toolbar.ql-snow {
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in oklch, var(--muted) 30%, transparent);
+  padding: 6px 10px;
+}
+
+.aayeshol-quill-wrapper .ql-container.ql-snow {
+  border: 0;
+  font-family: inherit;
+  font-size: 0.875rem;
+  color: var(--foreground);
+}
+
+.aayeshol-quill-wrapper .ql-editor {
+  min-height: 150px;
+  padding: 12px;
+  line-height: 1.5;
+}
+
+.aayeshol-quill-wrapper.min-h-\[200px\] .ql-editor {
+  min-height: 156px;
+}
+
+.aayeshol-quill-wrapper.min-h-\[280px\] .ql-editor {
+  min-height: 236px;
+}
+
+.aayeshol-quill-wrapper.min-h-\[400px\] .ql-editor {
+  min-height: 356px;
+}
+
+.aayeshol-quill-wrapper.min-h-\[420px\] .ql-editor {
+  min-height: 376px;
+}
+
+.aayeshol-quill-wrapper .ql-editor.ql-blank::before {
+  color: var(--muted-foreground);
+  font-style: normal;
+}
+
+.aayeshol-quill-wrapper .ql-snow .ql-stroke {
+  stroke: var(--muted-foreground);
+}
+
+.aayeshol-quill-wrapper .ql-snow .ql-fill {
+  fill: var(--muted-foreground);
+}
+
+.aayeshol-quill-wrapper .ql-snow button:hover .ql-stroke,
+.aayeshol-quill-wrapper .ql-snow button.ql-active .ql-stroke {
+  stroke: var(--foreground);
+}
+
+.aayeshol-quill-wrapper .ql-snow button:hover .ql-fill,
+.aayeshol-quill-wrapper .ql-snow button.ql-active .ql-fill {
+  fill: var(--foreground);
+}
+
+.aayeshol-quill-wrapper .ql-snow .ql-picker {
+  color: var(--muted-foreground);
+}

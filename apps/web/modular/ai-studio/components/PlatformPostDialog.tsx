@@ -30,6 +30,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
+import { RichTextEditor, stripHtmlToText } from '@/components/ui/rich-text-editor';
 import { PlatformBrandIcon } from '@/modular/integrations/components/PlatformBrandIcon';
 import type { SupportedPlatformId } from '@/modular/integrations/types';
 import { DriveAttachmentStrip, DriveMediaPickerDialog, type DriveMediaItem } from '@/modular/drive';
@@ -56,10 +57,51 @@ const PLATFORM_BRAND_MAP: Record<AITargetPlatform, SupportedPlatformId> = {
 };
 
 const PLATFORM_TEXTAREA_HEIGHT: Record<AITargetPlatform, string> = {
-  twitter: 'min-h-[200px]',
-  linkedin: 'min-h-[400px]',
-  instagram: 'min-h-[280px]',
-  youtube: 'min-h-[420px]',
+  twitter: 'min-h-[160px]',
+  linkedin: 'min-h-[340px]',
+  instagram: 'min-h-[240px]',
+  youtube: 'min-h-[360px]',
+};
+
+const PLATFORM_DIALOG_STYLE: Record<
+  AITargetPlatform,
+  {
+    dialogWidth: string;
+    cardClass: string;
+    badgeClass: string;
+    formatHint: string;
+    getListClass: (count: number) => string;
+  }
+> = {
+  twitter: {
+    dialogWidth: 'max-w-2xl',
+    cardClass: 'rounded-2xl border-foreground/20 bg-background/80 shadow-sm',
+    badgeClass: 'border-foreground/25 bg-foreground/10 text-foreground',
+    formatHint: 'Thread timeline • 280 chars',
+    getListClass: () => 'flex flex-col max-w-xl mx-auto w-full',
+  },
+  linkedin: {
+    dialogWidth: 'max-w-4xl',
+    cardClass: 'rounded-xl border-[#0A66C2]/40 bg-[#0A66C2]/[0.04] shadow-sm',
+    badgeClass: 'border-[#0A66C2]/45 bg-[#0A66C2]/15 text-[#70B5F9]',
+    formatHint: 'B2B Feed • ~210 char fold',
+    getListClass: () => 'flex flex-col gap-4 max-w-2xl mx-auto w-full',
+  },
+  instagram: {
+    dialogWidth: 'max-w-4xl',
+    cardClass: 'rounded-2xl border-[#E1306C]/35 bg-[#E1306C]/[0.04] shadow-sm',
+    badgeClass: 'border-[#E1306C]/45 bg-[#E1306C]/15 text-[#F472B6]',
+    formatHint: 'Visual post • Media URL required',
+    getListClass: (count) =>
+      count > 1 ? 'grid grid-cols-1 md:grid-cols-2 gap-4' : 'flex flex-col max-w-lg mx-auto w-full',
+  },
+  youtube: {
+    dialogWidth: 'max-w-5xl',
+    cardClass: 'rounded-xl border-[#FF0000]/35 bg-[#FF0000]/[0.04] shadow-sm',
+    badgeClass: 'border-[#FF0000]/45 bg-[#FF0000]/15 text-[#F87171]',
+    formatHint: '16:9 Studio • Drive video required',
+    getListClass: () => 'flex flex-col gap-4 max-w-4xl mx-auto w-full',
+  },
 };
 
 function createEmptyPost(): PlatformPostItem {
@@ -84,8 +126,15 @@ export function PlatformPostDialog({
   const [drivePickerPostId, setDrivePickerPostId] = React.useState<string | null>(null);
   const [activeUrlPostIds, setActiveUrlPostIds] = React.useState<Record<string, boolean>>({});
 
+  const prevOpenRef = React.useRef(false);
+  const prevPlatformRef = React.useRef<AITargetPlatform | null>(null);
+
   React.useEffect(() => {
-    if (open && platform) {
+    const justOpened = open && (!prevOpenRef.current || prevPlatformRef.current !== platform);
+    prevOpenRef.current = open;
+    prevPlatformRef.current = platform;
+
+    if (justOpened && platform) {
       setDraftPosts(
         initialPosts.length > 0 ? initialPosts.map((item) => ({ ...item })) : [createEmptyPost()],
       );
@@ -99,6 +148,7 @@ export function PlatformPostDialog({
   if (!platform) return null;
 
   const rule = PLATFORM_POST_RULES[platform];
+  const dialogStyle = PLATFORM_DIALOG_STYLE[platform];
 
   const revalidateSingleItem = (post: PlatformPostItem) => {
     if (!hasAttemptedSave) return;
@@ -152,14 +202,16 @@ export function PlatformPostDialog({
   };
 
   const handleUpdatePost = (id: string, patch: Partial<PlatformPostItem>) => {
-    setDraftPosts((prev) =>
-      prev.map((item) => {
+    setDraftPosts((prev) => {
+      const next = prev.map((item) => {
         if (item.id !== id) return item;
         const updated = { ...item, ...patch };
         revalidateSingleItem(updated);
         return updated;
-      }),
-    );
+      });
+      onSave(platform, next);
+      return next;
+    });
   };
 
   const handleSave = () => {
@@ -187,7 +239,12 @@ export function PlatformPostDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-7xl max-h-[90vh] h-full flex flex-col rounded-xl p-0 overflow-hidden">
+      <DialogContent
+        className={cn(
+          'max-h-[90vh] h-full flex flex-col rounded-xl p-0 overflow-hidden',
+          dialogStyle.dialogWidth,
+        )}
+      >
         <DialogHeader className="border-b border-border/70 px-6 py-4 pr-12 shrink-0">
           <div className="flex items-center justify-between gap-3">
             <div className="flex items-center gap-3 min-w-0">
@@ -200,8 +257,8 @@ export function PlatformPostDialog({
                   {rule.label} Posts
                 </DialogTitle>
                 <DialogDescription className="text-xs">
-                  Max {rule.maxChars.toLocaleString()} chars per {rule.unitLabel.toLowerCase()} • Up
-                  to {rule.maxPosts} {rule.unitLabel.toLowerCase()}s
+                  {dialogStyle.formatHint} • Max {rule.maxChars.toLocaleString()} chars • Up to{' '}
+                  {rule.maxPosts} {rule.unitLabel.toLowerCase()}s
                 </DialogDescription>
               </div>
             </div>
@@ -238,231 +295,226 @@ export function PlatformPostDialog({
           </div>
         </DialogHeader>
 
-        {/* Scrollable Independent Post Sections */}
-        <div className="flex-1 overflow-y-auto px-6 py-4 grid grid-cols-2 gap-4">
-          {listError && (
-            <div
-              role="alert"
-              className="flex items-center gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
-            >
-              <AlertCircle className="size-4 shrink-0" />
-              <span>{listError}</span>
-            </div>
-          )}
-
-          {draftPosts.map((post, index) => {
-            const errors = itemErrors[post.id];
-            const charCount = post.content.trim().length;
-            const isOverLimit = charCount > rule.maxChars;
-
-            return (
+        {/* Scrollable Platform-Tailored Post Cards */}
+        <div className="flex-1 overflow-y-auto px-6 py-5">
+          <div className={dialogStyle.getListClass(draftPosts.length)}>
+            {listError && (
               <div
-                key={post.id}
-                className={cn(
-                  'h-fit flex flex-col gap-3 rounded-lg border bg-background/50 p-4 transition-colors',
-                  errors?.content || errors?.mediaUrl
-                    ? 'border-destructive/60'
-                    : 'border-border/80',
-                )}
+                role="alert"
+                className="col-span-full mb-3 flex items-center gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
               >
-                <div className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <Badge variant="outline" className="rounded-full text-[11px] border-border/70">
-                      {rule.unitLabel} #{index + 1}
-                    </Badge>
-                    <span
-                      className={cn(
-                        'text-[11px] font-medium',
-                        isOverLimit ? 'text-destructive' : 'text-muted-foreground',
-                      )}
-                    >
-                      {charCount.toLocaleString()} / {rule.maxChars.toLocaleString()}
-                    </span>
-                  </div>
-
-                  {draftPosts.length > 1 && (
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => handleRemovePost(post.id)}
-                      aria-label={`Remove ${rule.unitLabel} ${index + 1}`}
-                      className="h-7 px-2 text-[11px] text-muted-foreground hover:text-destructive gap-1 cursor-pointer"
-                    >
-                      <Trash2 className="size-3" />
-                      <span>Remove</span>
-                    </Button>
-                  )}
-                </div>
-
-                <div className="flex flex-col gap-1.5">
-                  <textarea
-                    value={post.content}
-                    onChange={(e) => handleUpdatePost(post.id, { content: e.target.value })}
-                    aria-invalid={Boolean(errors?.content)}
-                    placeholder={`Write ${rule.label} ${rule.unitLabel.toLowerCase()} #${index + 1}...`}
-                    className={cn(
-                      'w-full resize-y rounded-lg border border-input bg-background/70 p-3 text-sm text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                      PLATFORM_TEXTAREA_HEIGHT[platform],
-                      errors?.content && 'border-destructive focus-visible:ring-destructive',
-                    )}
-                  />
-                  {errors?.content && (
-                    <p className="text-xs text-destructive" role="alert">
-                      {errors.content}
-                    </p>
-                  )}
-                </div>
-
-                <div className="flex flex-col gap-2">
-                  <div className="flex items-start gap-2">
-                    <div className="flex flex-col gap-1.5 flex-1 min-w-0">
-                      <div className="relative">
-                        <CalendarClock className="size-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                        <Input
-                          type="datetime-local"
-                          value={post.scheduledAt ?? ''}
-                          onChange={(e) =>
-                            handleUpdatePost(post.id, { scheduledAt: e.target.value })
-                          }
-                          aria-label={`Schedule time for ${rule.unitLabel} ${index + 1}`}
-                          aria-invalid={Boolean(errors?.scheduledAt)}
-                          title="Optional schedule time (leave empty for AI 24/7 peak)"
-                          className={cn(
-                            'pl-8 h-8 text-xs bg-background/70',
-                            errors?.scheduledAt &&
-                              'border-destructive focus-visible:ring-destructive',
-                          )}
-                        />
-                      </div>
-                      {errors?.scheduledAt && (
-                        <p className="text-xs text-destructive" role="alert">
-                          {errors.scheduledAt}
-                        </p>
-                      )}
-                    </div>
-
-                    <DropdownMenu>
-                      <DropdownMenuTrigger
-                        render={
-                          <Button
-                            type="button"
-                            variant={
-                              post.driveFiles?.length || post.mediaUrl?.trim()
-                                ? 'secondary'
-                                : 'outline'
-                            }
-                            size="sm"
-                            aria-label={`Attach media to ${rule.unitLabel} ${index + 1}`}
-                            title="Attach media via URL or Google Drive"
-                            className="h-8 px-2.5 text-xs gap-1.5 shrink-0 cursor-pointer"
-                          />
-                        }
-                      >
-                        <ImagePlus className="size-3.5" />
-                        <span>Media</span>
-                        {(post.driveFiles?.length ?? 0) > 0 && (
-                          <Badge
-                            variant="outline"
-                            className="h-4 px-1 text-[10px] rounded-full border-border/70"
-                          >
-                            {post.driveFiles?.length}
-                          </Badge>
-                        )}
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" side="top" className="min-w-44">
-                        <DropdownMenuItem
-                          onClick={() => {
-                            setActiveUrlPostIds((prev) => ({ ...prev, [post.id]: true }));
-                          }}
-                        >
-                          <Link2 className="size-3.5" />
-                          <span>Media URL</span>
-                        </DropdownMenuItem>
-                        <DropdownMenuItem
-                          onClick={() => {
-                            if (!post.mediaUrl?.trim()) {
-                              setActiveUrlPostIds((prev) => ({ ...prev, [post.id]: false }));
-                            }
-                            setDrivePickerPostId(post.id);
-                          }}
-                        >
-                          <HardDrive className="size-3.5" />
-                          <span>Google Drive</span>
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </div>
-
-                  {(activeUrlPostIds[post.id] ||
-                    Boolean(post.mediaUrl?.trim()) ||
-                    Boolean(errors?.mediaUrl)) && (
-                    <div className="flex flex-col gap-1.5">
-                      <div className="relative flex items-center gap-1.5">
-                        <div className="relative flex-1">
-                          <Link2 className="size-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                          <Input
-                            type="url"
-                            value={post.mediaUrl ?? ''}
-                            onChange={(e) =>
-                              handleUpdatePost(post.id, { mediaUrl: e.target.value })
-                            }
-                            aria-invalid={Boolean(errors?.mediaUrl)}
-                            placeholder="Paste media URL (https://...)"
-                            className={cn(
-                              'pl-8 pr-8 h-8 text-xs bg-background/70',
-                              errors?.mediaUrl &&
-                                'border-destructive focus-visible:ring-destructive',
-                            )}
-                          />
-                          <button
-                            type="button"
-                            onClick={() => {
-                              handleUpdatePost(post.id, { mediaUrl: '' });
-                              setActiveUrlPostIds((prev) => ({ ...prev, [post.id]: false }));
-                            }}
-                            aria-label="Clear media URL"
-                            className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
-                          >
-                            <X className="size-3.5" />
-                          </button>
-                        </div>
-                      </div>
-                      {errors?.mediaUrl && (
-                        <p className="text-xs text-destructive" role="alert">
-                          {errors.mediaUrl}
-                        </p>
-                      )}
-                    </div>
-                  )}
-
-                  <DriveAttachmentStrip
-                    items={post.driveFiles ?? []}
-                    onRemove={(fileId) =>
-                      handleUpdatePost(post.id, {
-                        driveFiles: (post.driveFiles ?? []).filter((f) => f.id !== fileId),
-                      })
-                    }
-                  />
-                </div>
+                <AlertCircle className="size-4 shrink-0" />
+                <span>{listError}</span>
               </div>
-            );
-          })}
+            )}
 
-          {/* {draftPosts.length < rule.maxPosts && (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={handleIncrementCount}
-              className="w-full h-9 border-dashed border-border/80 text-xs gap-1.5 cursor-pointer"
-            >
-              <Plus className="size-3.5" />
-              <span>
-                Add {rule.unitLabel} ({draftPosts.length}/{rule.maxPosts})
-              </span>
-            </Button>
-          )} */}
+            {draftPosts.map((post, index) => {
+              const errors = itemErrors[post.id];
+              const charCount = stripHtmlToText(post.content).length;
+              const isOverLimit = charCount > rule.maxChars;
+              const isLastTwitterThread = platform === 'twitter' && index < draftPosts.length - 1;
+
+              return (
+                <React.Fragment key={post.id}>
+                  <div
+                    className={cn(
+                      'h-fit flex flex-col gap-3 border p-4 transition-colors',
+                      dialogStyle.cardClass,
+                      errors?.content || errors?.mediaUrl ? 'border-destructive/60' : '',
+                    )}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Badge
+                          variant="outline"
+                          className={cn('rounded-full text-[11px]', dialogStyle.badgeClass)}
+                        >
+                          {rule.unitLabel} #{index + 1}
+                        </Badge>
+                        <span
+                          className={cn(
+                            'text-[11px] font-medium',
+                            isOverLimit ? 'text-destructive' : 'text-muted-foreground',
+                          )}
+                        >
+                          {charCount.toLocaleString()} / {rule.maxChars.toLocaleString()}
+                        </span>
+                      </div>
+
+                      {draftPosts.length > 1 && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => handleRemovePost(post.id)}
+                          aria-label={`Remove ${rule.unitLabel} ${index + 1}`}
+                          className="h-7 px-2 text-[11px] text-muted-foreground hover:text-destructive gap-1 cursor-pointer"
+                        >
+                          <Trash2 className="size-3" />
+                          <span>Remove</span>
+                        </Button>
+                      )}
+                    </div>
+
+                    <div className="flex flex-col gap-1.5">
+                      <RichTextEditor
+                        value={post.content}
+                        onChange={(html) => handleUpdatePost(post.id, { content: html })}
+                        ariaInvalid={Boolean(errors?.content)}
+                        placeholder={`Write ${rule.label} ${rule.unitLabel.toLowerCase()} #${index + 1}...`}
+                        editorMinHeightClassName={PLATFORM_TEXTAREA_HEIGHT[platform]}
+                      />
+                      {errors?.content && (
+                        <p className="text-xs text-destructive" role="alert">
+                          {errors.content}
+                        </p>
+                      )}
+                    </div>
+
+                    <div className="flex flex-col gap-2">
+                      <div className="flex items-start gap-2">
+                        <div className="flex flex-col gap-1.5 flex-1 min-w-0">
+                          <div className="relative">
+                            <CalendarClock className="size-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                            <Input
+                              type="datetime-local"
+                              value={post.scheduledAt ?? ''}
+                              onChange={(e) =>
+                                handleUpdatePost(post.id, { scheduledAt: e.target.value })
+                              }
+                              aria-label={`Schedule time for ${rule.unitLabel} ${index + 1}`}
+                              aria-invalid={Boolean(errors?.scheduledAt)}
+                              title="Optional schedule time (leave empty for AI 24/7 peak)"
+                              className={cn(
+                                'pl-8 h-8 text-xs bg-background/70',
+                                errors?.scheduledAt &&
+                                  'border-destructive focus-visible:ring-destructive',
+                              )}
+                            />
+                          </div>
+                          {errors?.scheduledAt && (
+                            <p className="text-xs text-destructive" role="alert">
+                              {errors.scheduledAt}
+                            </p>
+                          )}
+                        </div>
+
+                        <DropdownMenu>
+                          <DropdownMenuTrigger
+                            render={
+                              <Button
+                                type="button"
+                                variant={
+                                  post.driveFiles?.length || post.mediaUrl?.trim()
+                                    ? 'secondary'
+                                    : 'outline'
+                                }
+                                size="sm"
+                                aria-label={`Attach media to ${rule.unitLabel} ${index + 1}`}
+                                title="Attach media via URL or Google Drive"
+                                className="h-8 px-2.5 text-xs gap-1.5 shrink-0 cursor-pointer"
+                              />
+                            }
+                          >
+                            <ImagePlus className="size-3.5" />
+                            <span>Media</span>
+                            {(post.driveFiles?.length ?? 0) > 0 && (
+                              <Badge
+                                variant="outline"
+                                className="h-4 px-1 text-[10px] rounded-full border-border/70"
+                              >
+                                {post.driveFiles?.length}
+                              </Badge>
+                            )}
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent align="end" side="top" className="min-w-44">
+                            <DropdownMenuItem
+                              onClick={() => {
+                                setActiveUrlPostIds((prev) => ({ ...prev, [post.id]: true }));
+                              }}
+                            >
+                              <Link2 className="size-3.5" />
+                              <span>Media URL</span>
+                            </DropdownMenuItem>
+                            <DropdownMenuItem
+                              onClick={() => {
+                                if (!post.mediaUrl?.trim()) {
+                                  setActiveUrlPostIds((prev) => ({ ...prev, [post.id]: false }));
+                                }
+                                setDrivePickerPostId(post.id);
+                              }}
+                            >
+                              <HardDrive className="size-3.5" />
+                              <span>Google Drive</span>
+                            </DropdownMenuItem>
+                          </DropdownMenuContent>
+                        </DropdownMenu>
+                      </div>
+
+                      {(activeUrlPostIds[post.id] ||
+                        Boolean(post.mediaUrl?.trim()) ||
+                        Boolean(errors?.mediaUrl)) && (
+                        <div className="flex flex-col gap-1.5">
+                          <div className="relative flex items-center gap-1.5">
+                            <div className="relative flex-1">
+                              <Link2 className="size-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                              <Input
+                                type="url"
+                                value={post.mediaUrl ?? ''}
+                                onChange={(e) =>
+                                  handleUpdatePost(post.id, { mediaUrl: e.target.value })
+                                }
+                                aria-invalid={Boolean(errors?.mediaUrl)}
+                                placeholder="Paste media URL (https://...)"
+                                className={cn(
+                                  'pl-8 pr-8 h-8 text-xs bg-background/70',
+                                  errors?.mediaUrl &&
+                                    'border-destructive focus-visible:ring-destructive',
+                                )}
+                              />
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  handleUpdatePost(post.id, { mediaUrl: '' });
+                                  setActiveUrlPostIds((prev) => ({ ...prev, [post.id]: false }));
+                                }}
+                                aria-label="Clear media URL"
+                                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+                              >
+                                <X className="size-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                          {errors?.mediaUrl && (
+                            <p className="text-xs text-destructive" role="alert">
+                              {errors.mediaUrl}
+                            </p>
+                          )}
+                        </div>
+                      )}
+
+                      <DriveAttachmentStrip
+                        items={post.driveFiles ?? []}
+                        onRemove={(fileId) =>
+                          handleUpdatePost(post.id, {
+                            driveFiles: (post.driveFiles ?? []).filter((f) => f.id !== fileId),
+                          })
+                        }
+                      />
+                    </div>
+                  </div>
+                  {isLastTwitterThread && (
+                    <div className="flex items-center gap-2 pl-6 py-1" aria-hidden="true">
+                      <div className="h-5 w-0.5 bg-foreground/25 rounded-full" />
+                      <span className="text-[10px] font-medium text-muted-foreground">
+                        Thread reply #{index + 2}
+                      </span>
+                    </div>
+                  )}
+                </React.Fragment>
+              );
+            })}
+          </div>
         </div>
 
         <DialogFooter className="border-t border-border/70 px-6 py-3.5 mt-0 gap-2 shrink-0 bg-card">
