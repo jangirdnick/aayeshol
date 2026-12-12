@@ -12,14 +12,7 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { stripHtmlToText } from '@/components/ui/rich-text-editor';
 import { PlatformBrandIcon } from '@/modular/integrations/components/PlatformBrandIcon';
@@ -154,16 +147,14 @@ export function PostComposerSection({
               </div>
               <div className="flex flex-col gap-0.5 min-w-0">
                 <CardTitle className="text-sm font-semibold">1. Post Workspace</CardTitle>
-                <CardDescription className="text-xs truncate">
-                  {generatedTitle ? (
+                {generatedTitle ? (
+                  <CardDescription className="text-xs truncate">
                     <span className="inline-flex items-center gap-1 text-emerald-400 font-medium">
                       <Sparkles className="size-3 shrink-0" />
                       <span className="truncate">{generatedTitle}</span>
                     </span>
-                  ) : (
-                    'Select target platforms and click any card to write multiple posts.'
-                  )}
-                </CardDescription>
+                  </CardDescription>
+                ) : null}
               </div>
             </div>
             <Badge variant="outline" className="rounded-full text-[11px] border-border/70">
@@ -195,9 +186,9 @@ export function PostComposerSection({
                         : undefined
                     }
                     className={cn(
-                      'flex items-center gap-2.5 rounded-lg border p-2.5 text-left transition-all cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed',
+                      'flex items-center gap-2.5 rounded-lg border p-2.5 text-left transition-all duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed',
                       isSelected
-                        ? 'border-primary/60 bg-primary/10 shadow-xs'
+                        ? 'border-foreground/50 bg-foreground/[0.06] shadow-xs'
                         : 'border-border/70 bg-muted/20 hover:border-border hover:bg-muted/40',
                     )}
                   >
@@ -225,9 +216,6 @@ export function PostComposerSection({
           <div className="flex flex-col gap-2.5 flex-1">
             <div className="flex items-center justify-between">
               <span className="text-xs font-medium text-foreground">Platform Post Cards</span>
-              <span className="text-[11px] text-muted-foreground">
-                Click a card to write or add posts
-              </span>
             </div>
 
             {!isLoadingAccounts && connectedPlatforms.length === 0 ? (
@@ -281,13 +269,11 @@ export function PostComposerSection({
                       disabled={isGenerating}
                       onClick={() => setActiveDialogPlatform(platform)}
                       className={cn(
-                        'group col-span-1 flex flex-col justify-between gap-3 rounded-xl border p-4 text-left transition-all cursor-pointer disabled:opacity-50',
+                        'group col-span-1 flex flex-col justify-between gap-3 rounded-xl border p-4 text-left transition-all duration-150 active:scale-[0.99] cursor-pointer disabled:opacity-50',
                         selectedPlatforms.length === 1 ? 'md:col-span-12' : cardStyle.colSpan,
                         hasPlatformError
                           ? 'border-destructive/65 bg-destructive/[0.06] hover:border-destructive'
-                          : validation.valid
-                            ? 'border-emerald-500/45 bg-emerald-500/[0.06] hover:border-emerald-400/70'
-                            : cardStyle.cardClass,
+                          : cardStyle.cardClass,
                       )}
                     >
                       <div className="flex items-start justify-between gap-2 w-full">
@@ -442,11 +428,6 @@ export function PostComposerSection({
             )}
           </div>
         </CardContent>
-
-        <CardFooter className="border-t border-border/60 py-3 text-[11px] text-muted-foreground justify-between">
-          <span>Each platform enforces its own Zod character &amp; post-count rules.</span>
-          <span>Click card to edit</span>
-        </CardFooter>
       </Card>
 
       <PlatformPostDialog

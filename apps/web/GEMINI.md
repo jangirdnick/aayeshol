@@ -38,12 +38,12 @@ apps/web/
 │   │   └── reset-password/page.tsx   # Reset password with OTP confirmation view
 │   └── dashboard/                    # Dashboard routes (AuthGuard requiredRoles=['ADMIN'])
 │       ├── layout.tsx                # Mounts AuthGuard and DashboardShell
-│       ├── page.tsx                  # Dashboard overview & real-time metrics cards
-│       ├── ai-studio/page.tsx        # Gemini AI prompt & caption studio
-│       ├── calendar/page.tsx         # Publication calendar & timeline view
-│       ├── assets/page.tsx           # Google Drive streaming media library
-│       ├── integrations/page.tsx     # Social accounts OAuth connection panel
-│       └── settings/page.tsx         # Account preferences & security settings
+│       ├── page.tsx                  # Dashboard overview (currently static placeholder metrics)
+│       ├── ai-studio/page.tsx        # AI Studio workbench (supports ?postId= draft/post hydration)
+│       ├── calendar/page.tsx         # Data-backed Publishing Calendar, 4-platform stats & infinite-scroll day dialog
+│       ├── assets/page.tsx           # Assets route (currently static placeholder)
+│       ├── integrations/page.tsx     # Social accounts OAuth connection panel (LinkedIn, X, Instagram, YouTube + Drive)
+│       └── settings/page.tsx         # Settings route (currently static placeholder)
 ├── modular/                          # Domain-driven modular feature architecture
 │   ├── account/                      # Authentication domain module
 │   │   ├── api/                      # Auth API service client
@@ -57,11 +57,19 @@ apps/web/
 │   │   └── index.ts                  # Public module barrel export
 │   ├── ai-studio/                    # AI Studio workbench & multi-post module
 │   │   ├── api/                      # Axios client for POST /api/ai-content/generate
-│   │   ├── components/               # PostComposerSection, PlatformPostDialog, ToneDnaCard, AiConversationSection, AiStudioView
+│   │   ├── components/               # AiStudioHeader, PostComposerSection, PlatformPostDialog (platform-native previews & multi-media), ToneDnaCard, AiConversationSection, StudioCelebrationDialog, AiStudioView
 │   │   ├── hooks/                    # Single-flight useGenerateAiContentMutation & useLatestAiContentResult
 │   │   ├── schemas/                  # Zod v4 platform-specific multi-post & payload schemas
 │   │   ├── types/                    # AI Studio contracts & multi-post draft types
+│   │   ├── utils/                    # API/form error normalization & message mapping
 │   │   └── index.ts
+│   ├── calendar/                     # Publishing Calendar & Platform Stats module
+│   │   ├── api/                      # Axios client for /api/posts/calendar/*
+│   │   ├── components/               # CalendarView, CalendarDayDialog (filters + IntersectionObserver infinite scroll), CalendarPlatformStatsGrid
+│   │   ├── hooks/                    # useCalendarMonthQuery, useCalendarDayInfiniteQuery, useCalendarStatsQuery
+│   │   └── index.ts
+│   ├── drafts/                       # Draft CRUD Axios API, Zod schemas & TanStack Query hooks
+│   ├── drive/                        # Google Drive Media Picker Dialog, DriveThumbnail & preview blob hooks
 │   ├── integrations/                 # Social & Google Drive OAuth integrations module
 │   │   ├── api/                      # Axios client for /api/social/* (including Google Drive)
 │   │   ├── components/               # IntegrationsView, IntegrationsHeader, PlatformCard, PlatformBrandIcon, DisconnectDialog
@@ -69,6 +77,8 @@ apps/web/
 │   │   ├── hooks/                    # useIntegrations, useConnectSocial, useSocialAccountsQuery, useDisconnectSocialMutation
 │   │   ├── types/                    # ConnectedSocialAccount, SupportedPlatformId
 │   │   └── index.ts
+│   ├── legal/                        # Privacy Policy & Terms of Service views
+│   ├── posts/                        # Live & scheduled publishing API client & TanStack Query mutations
 │   └── dashboard/                    # Dashboard feature domain module
 │       ├── components/               # Dashboard layout components
 │       │   ├── sidebar/              # Tightly coupled sidebar subcomponents
@@ -95,11 +105,14 @@ apps/web/
 │   ├── theme-provider.tsx            # Application-wide ThemeProvider & useTheme hook
 │   └── ui/                           # shadcn / Base UI primitives
 │       ├── avatar.tsx                # Avatar, AvatarImage, AvatarFallback (@base-ui/react)
+│       ├── badge.tsx                 # Status & platform badge component
 │       ├── button.tsx                # Button with cva variants (@base-ui/react)
 │       ├── card.tsx                  # Card, CardHeader, CardTitle, CardContent, CardFooter
+│       ├── dialog.tsx                # Dialog primitives with optional showCloseButton prop
 │       ├── dropdown-menu.tsx         # DropdownMenu primitives (@base-ui/react/menu)
 │       ├── input.tsx                 # Accessible input field (@base-ui/react/input)
 │       ├── input-otp.tsx             # One-time-password segmented input (input-otp)
+│       ├── rich-text-editor.tsx      # Quill v2 rich-text editor wrapper + stripHtmlToText helper
 │       ├── switch.tsx                # Switch toggle with thumb (@base-ui/react/switch)
 │       └── tooltip.tsx               # Tooltip popup with portal (@base-ui/react/tooltip)
 ├── lib/                              # Shared frontend utilities

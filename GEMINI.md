@@ -26,19 +26,19 @@ This repository is structured as a TypeScript monorepo orchestrated with **Turbo
 aayeshol/
 ├── apps/
 │   ├── api/                  # NestJS 11 Backend API & Background Workers
-│   │   ├── src/              # Application source (auth, social, infrastructure, prisma)
+│   │   ├── src/              # Application source (auth, social, ai-content, drafts, drive, posts, infrastructure, prisma)
 │   │   ├── prisma/           # Prisma 7 schema and migration files
 │   │   ├── .agents/skills/   # Backend Prisma and database agent skills
 │   │   └── GEMINI.md         # Dedicated Backend Architecture Guide
 │   └── web/                  # Next.js 16 Frontend Application (App Router, React 19)
-│       ├── app/              # App Router routes (account, dashboard, ai-studio, etc.)
-│       ├── modular/          # Domain-driven feature modules (account, dashboard)
-│       ├── components/ui/    # shadcn/ui components (Base UI primitives)
+│       ├── app/              # App Router routes (account, dashboard, ai-studio, calendar, integrations, legal)
+│       ├── modular/          # Domain-driven feature modules (account, ai-studio, calendar, dashboard, drafts, drive, integrations, legal, posts)
+│       ├── components/ui/    # shadcn/ui components (Base UI primitives + Quill RichTextEditor)
 │       ├── lib/              # Shared frontend utilities (cn helper, query client)
 │       ├── .agents/skills/   # Frontend agent skills (shadcn, nextjs, tanstack-query, zod, etc.)
 │       └── GEMINI.md         # Dedicated Frontend Architecture Guide
 ├── packages/
-│   └── types/                # @aayeshol/types: Shared TypeScript types, DTOs & API response contracts
+│   └── types/                # @aayeshol/types: Shared contracts (api-response, auth, social, drive, ai-content, draft, publish, calendar)
 ├── .husky/                   # Git pre-commit hooks (lint-staged)
 ├── .gitignore                # Global monorepo git ignore rules
 ├── package.json              # Root package metadata & turbo scripts
@@ -80,9 +80,10 @@ aayeshol/
 | **Database & ORM**       | PostgreSQL + Prisma 7 (`@prisma/adapter-pg`, driver adapters)               |
 | **Caching & Queues**     | Redis (`@nestjs-modules/ioredis` / `ioredis`) + BullMQ                      |
 | **Email Service**        | Resend API (`resend`)                                                       |
-| **AI Assistant**         | Google Gemini API (`@google/genai` / REST)                                  |
+| **AI Assistant**         | Vercel AI SDK (`ai`), OpenRouter, Groq LPU, Google Gemini API               |
 | **Frontend Framework**   | Next.js 16 (Turbopack, App Router) + React 19                               |
 | **Frontend Styling**     | Tailwind CSS v4 (`@tailwindcss/postcss`, PostCSS 8) + `tw-animate-css`      |
+| **Rich Text Editor**     | Quill (`quill` v2) wrapped in `components/ui/rich-text-editor.tsx`          |
 | **UI Components**        | shadcn/ui (`base-nova` preset, `@base-ui/react`, `cva`, `lucide-react`)     |
 | **Client State / Cache** | `@tanstack/react-query` v5                                                  |
 | **Runtime Validation**   | Zod v4 (frontend/shared), `class-validator` / `class-transformer` (backend) |

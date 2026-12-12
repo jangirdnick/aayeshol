@@ -1,12 +1,24 @@
 'use client';
 
 import * as React from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useGenerateAiContentMutation } from '../hooks';
-import { createDraftSchema, useSaveDraftMutation } from '@/modular/drafts';
+import { createDraftSchema, useSaveDraftMutation, useUpdateDraftMutation } from '@/modular/drafts';
 import { publishPostsSchema, usePublishPostsMutation } from '@/modular/posts';
+import {
+  useDeletePostMutation,
+  usePostDetailQuery,
+  useUpdatePostMutation,
+} from '@/modular/calendar';
+import { useAuthStore } from '@/modular/account';
 import { useSocialAccountsQuery } from '@/modular/integrations';
 import { stripHtmlToText } from '@/components/ui/rich-text-editor';
 import { parseStudioApiError, type StudioApiError } from '../utils/ai-studio-error.util';
+import {
+  clearAiStudioDraft,
+  loadOrResetAiStudioDraft,
+  saveAiStudioDraft,
+} from '../utils/ai-studio-storage.util';
 import {
   PLATFORM_POST_RULES,
   aiGenerationSchema,
@@ -26,6 +38,7 @@ import { AiStudioHeader } from './AiStudioHeader';
 import { PostComposerSection } from './PostComposerSection';
 import { ToneDnaCard } from './ToneDnaCard';
 import { AiConversationSection } from './AiConversationSection';
+import { StudioCelebrationDialog, type StudioCelebrationState } from './StudioCelebrationDialog';
 
 function createDefaultPlatformPosts(): PlatformPostsMap {
   return {
@@ -58,6 +71,21 @@ const PROVIDER_TO_AI_PLATFORM: Partial<Record<string, AITargetPlatform>> = {
 };
 
 export function AiStudioView() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const postIdParam = searchParams.get('postId');
+  const hydratedPostIdRef = React.useRef<string | null>(null);
+  const restoredForUserRef = React.useRef<string | null>(null);
+  const userId = useAuthStore((state) => state.user?.id);
+
+  const [editingContext, setEditingContext] = React.useState<{
+    postId: string;
+    draftGroupId: string;
+    status: 'DRAFT' | 'SCHEDULED' | 'PUBLISHING' | 'PUBLISHED' | 'FAILED';
+  } | null>(null);
+
+  const postDetailQuery = usePostDetailQuery(postIdParam);
+
   const {
     data: socialAccounts = [],
     isLoading: isLoadingAccounts,
@@ -76,13 +104,9 @@ export function AiStudioView() {
   const [selectedPlatforms, setSelectedPlatforms] = React.useState<AITargetPlatform[]>([]);
 
   React.useEffect(() => {
-    if (!hasLoadedAccounts) return;
-    setSelectedPlatforms((prev) => {
-      const valid = prev.filter((p) => connectedPlatforms.includes(p));
-      if (valid.length > 0) return valid;
-      return connectedPlatforms.slice(0, 2);
-    });
-  }, [hasLoadedAccounts, connectedPlatforms]);
+    if (!hasLoadedAccounts || postIdParam) return;
+    setSelectedPlatforms((prev) => prev.filter((p) => connectedPlatforms.includes(p)));
+  }, [hasLoadedAccounts, connectedPlatforms, postIdParam]);
   const [platformPosts, setPlatformPosts] = React.useState<PlatformPostsMap>(
     createDefaultPlatformPosts,
   );
@@ -98,11 +122,132 @@ export function AiStudioView() {
   } | null>(null);
   const [apiErrors, setApiErrors] = React.useState<StudioApiError[]>([]);
   const [publishNotice, setPublishNotice] = React.useState<string | null>(null);
+  const [celebration, setCelebration] = React.useState<StudioCelebrationState | null>(null);
+
+  // Restore persisted AI Studio draft when navigating back via client-side routing;
+  // clears stale draft on full page refresh or when userId changes.
+  React.useEffect(() => {
+    if (!userId) return;
+    if (restoredForUserRef.current !== userId) {
+      restoredForUserRef.current = userId;
+      if (!postIdParam) {
+        const saved = loadOrResetAiStudioDraft(userId);
+        if (saved) {
+          setSelectedPlatforms(saved.selectedPlatforms ?? []);
+          setPlatformPosts(saved.platformPosts);
+          setPlatformSchedules(saved.platformSchedules ?? {});
+          setGeneratedTitle(saved.generatedTitle ?? null);
+          setLanguage(saved.language ?? 'english');
+          setCustomInstructions(saved.customInstructions ?? '');
+          setToneDna(saved.toneDna ?? {});
+          setToneDnaDriveFiles(saved.toneDnaDriveFiles ?? []);
+          setEditingContext(saved.editingContext ?? null);
+        }
+      }
+    }
+  }, [userId, postIdParam]);
+
+  // Persist AI Studio draft state in localStorage across client-side route navigation
+  React.useEffect(() => {
+    if (!userId || restoredForUserRef.current !== userId) return;
+    saveAiStudioDraft(userId, {
+      selectedPlatforms,
+      platformPosts,
+      platformSchedules,
+      generatedTitle,
+      language,
+      customInstructions,
+      toneDna,
+      toneDnaDriveFiles,
+      editingContext,
+    });
+  }, [
+    userId,
+    selectedPlatforms,
+    platformPosts,
+    platformSchedules,
+    generatedTitle,
+    language,
+    customInstructions,
+    toneDna,
+    toneDnaDriveFiles,
+    editingContext,
+  ]);
+
+  // Clear persisted draft on full browser page refresh / tab unload
+  React.useEffect(() => {
+    if (!userId) return;
+    const handleBeforeUnload = () => {
+      clearAiStudioDraft(userId);
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [userId]);
 
   const pushApiError = React.useCallback((err: unknown, source: string) => {
     const parsed = parseStudioApiError(err, source);
     setApiErrors((prev) => [parsed, ...prev]);
   }, []);
+
+  // Hydrate post/thread opened from /dashboard/calendar?postId=<id>
+  React.useEffect(() => {
+    const detail = postDetailQuery.data;
+    if (!postIdParam || !detail || hydratedPostIdRef.current === postIdParam) return;
+
+    hydratedPostIdRef.current = postIdParam;
+    const grouped: PlatformPostsMap = createDefaultPlatformPosts();
+    const platformsSet = new Set<AITargetPlatform>();
+
+    for (const row of detail.threadPosts) {
+      platformsSet.add(row.platform);
+      const current =
+        platformsSet.has(row.platform) && grouped[row.platform]?.[0]?.content === ''
+          ? []
+          : (grouped[row.platform] ?? []);
+
+      const driveStubs: DriveMediaItem[] = (row.driveFileIds ?? []).map((fid) => ({
+        id: fid,
+        name: `Drive file (${fid.slice(0, 8)}...)`,
+        mimeType: 'application/octet-stream',
+        category: 'image',
+        size: null,
+        modifiedTime: null,
+        hasThumbnail: false,
+        thumbnailLink: null,
+      }));
+
+      current.push({
+        id: row.id,
+        content: row.content,
+        mediaUrl: row.mediaUrls?.[0] ?? '',
+        driveFiles: driveStubs,
+        scheduledAt: row.publishAt ? isoToDatetimeLocal(row.publishAt) : '',
+      });
+      grouped[row.platform] = current;
+    }
+
+    const hydratedPlatforms = Array.from(platformsSet);
+    setPlatformPosts(grouped);
+    setSelectedPlatforms(hydratedPlatforms);
+    setGeneratedTitle(detail.post.title || null);
+    setEditingContext({
+      postId: detail.post.id,
+      draftGroupId: detail.post.threadGroupId ?? detail.post.id,
+      status: detail.post.status,
+    });
+    setFormError(null);
+    setPublishNotice(
+      detail.post.status === 'PUBLISHED'
+        ? 'Loaded published post as editable template'
+        : `Loaded ${detail.post.status.toLowerCase()} post for editing`,
+    );
+  }, [postIdParam, postDetailQuery.data]);
+
+  React.useEffect(() => {
+    if (postDetailQuery.error) {
+      pushApiError(postDetailQuery.error, 'calendar');
+    }
+  }, [postDetailQuery.error, pushApiError]);
 
   const timezone = React.useMemo(() => {
     try {
@@ -204,7 +349,13 @@ export function AiStudioView() {
   };
 
   const handleReset = () => {
-    setSelectedPlatforms(connectedPlatforms.slice(0, 2));
+    hydratedPostIdRef.current = null;
+    clearAiStudioDraft(userId);
+    setEditingContext(null);
+    if (postIdParam) {
+      router.replace('/dashboard/ai-studio');
+    }
+    setSelectedPlatforms([]);
     setPlatformPosts(createDefaultPlatformPosts());
     setPlatformSchedules({});
     setGeneratedTitle(null);
@@ -219,9 +370,26 @@ export function AiStudioView() {
   };
 
   const saveDraftMutation = useSaveDraftMutation();
+  const updateDraftMutation = useUpdateDraftMutation();
+  const updatePostMutation = useUpdatePostMutation();
+  const deletePostMutation = useDeletePostMutation();
   const publishPostsMutation = usePublishPostsMutation();
 
+  const handleDeletePost = () => {
+    if (!editingContext?.postId || deletePostMutation.isPending) return;
+    deletePostMutation.mutate(editingContext.postId, {
+      onSuccess: () => {
+        handleReset();
+        setPublishNotice('Post deleted from database.');
+      },
+      onError: (err) => {
+        pushApiError(err, 'posts');
+      },
+    });
+  };
+
   const handlePublishPosts = () => {
+    if (publishPostsMutation.isPending) return;
     setFormError(null);
     setPublishNotice(null);
 
@@ -319,6 +487,51 @@ export function AiStudioView() {
 
     publishPostsMutation.mutate(parsed.data, {
       onSuccess: (res) => {
+        // Sync persisted DB postId back into platformPosts for FAILED / SCHEDULED items
+        // so subsequent retries reuse and update the existing DB record instead of creating duplicates.
+        setPlatformPosts((prev) => {
+          const next = { ...prev };
+          const platformCursor: Partial<Record<AITargetPlatform, number>> = {};
+
+          for (const result of res.results) {
+            if (!result.postId || result.status === 'PUBLISHED') continue;
+            const list = next[result.platform];
+            if (!list || list.length === 0) continue;
+
+            const startIdx = platformCursor[result.platform] ?? 0;
+            const targetIdx = list.findIndex(
+              (item, idx) =>
+                idx >= startIdx &&
+                (stripHtmlToText(item.content).length > 0 ||
+                  Boolean(item.mediaUrl?.trim()) ||
+                  Boolean(item.driveFiles?.length)),
+            );
+
+            if (targetIdx !== -1) {
+              const updatedList = [...list];
+              updatedList[targetIdx] = { ...updatedList[targetIdx], id: result.postId };
+              next[result.platform] = updatedList;
+              platformCursor[result.platform] = targetIdx + 1;
+            }
+          }
+
+          return next;
+        });
+
+        const firstPersisted = res.results.find((r) => Boolean(r.postId));
+        if (firstPersisted?.postId && !editingContext) {
+          setEditingContext({
+            postId: firstPersisted.postId,
+            draftGroupId: res.threadGroupId,
+            status:
+              firstPersisted.status === 'PUBLISHED'
+                ? 'PUBLISHED'
+                : firstPersisted.status === 'SCHEDULED'
+                  ? 'SCHEDULED'
+                  : 'FAILED',
+          });
+        }
+
         const failedItems = res.results.filter((r) => r.status === 'FAILED');
         for (const failed of failedItems) {
           pushApiError(failed.error ?? 'Publishing failed.', failed.platform);
@@ -329,6 +542,12 @@ export function AiStudioView() {
         if (res.scheduledCount > 0) parts.push(`${res.scheduledCount} scheduled`);
         if (parts.length > 0) {
           setPublishNotice(parts.join(' • '));
+          setCelebration({
+            open: true,
+            kind: res.liveCount > 0 ? 'publish' : 'schedule',
+            title: res.liveCount > 0 ? 'Published Live!' : 'Scheduled Successfully!',
+            subtitle: parts.join(' • '),
+          });
         }
       },
       onError: (err) => {
@@ -392,9 +611,73 @@ export function AiStudioView() {
       return;
     }
 
+    if (editingContext?.status === 'DRAFT') {
+      updateDraftMutation.mutate(
+        { id: editingContext.draftGroupId, payload: parsed.data },
+        {
+          onSuccess: () => {
+            setPublishNotice('Draft updated successfully');
+            setCelebration({
+              open: true,
+              kind: 'draft',
+              title: 'Draft Updated!',
+              subtitle: 'Your post changes have been saved to your drafts.',
+            });
+          },
+          onError: (err) => {
+            pushApiError(err, 'drafts');
+          },
+        },
+      );
+      return;
+    }
+
+    if (editingContext?.status === 'SCHEDULED' || editingContext?.status === 'FAILED') {
+      const targetPlatform = selectedPlatforms[0];
+      const targetItem = (platformPosts[targetPlatform] ?? [])[0];
+      if (targetItem) {
+        updatePostMutation.mutate(
+          {
+            postId: editingContext.postId,
+            payload: {
+              title: generatedTitle?.trim() || undefined,
+              content: targetItem.content,
+              mediaUrl: targetItem.mediaUrl?.trim() ?? '',
+              driveFileIds: targetItem.driveFiles?.map((f) => f.id) ?? [],
+              scheduledAt: targetItem.scheduledAt?.trim()
+                ? new Date(targetItem.scheduledAt.trim()).toISOString()
+                : '',
+            },
+          },
+          {
+            onSuccess: (updated) => {
+              setEditingContext((prev) => (prev ? { ...prev, status: updated.status } : prev));
+              setPublishNotice('Post updated successfully');
+              setCelebration({
+                open: true,
+                kind: updated.status === 'SCHEDULED' ? 'schedule' : 'draft',
+                title: 'Post Updated!',
+                subtitle: 'Your post schedule and content have been updated.',
+              });
+            },
+            onError: (err) => {
+              pushApiError(err, 'posts');
+            },
+          },
+        );
+        return;
+      }
+    }
+
     saveDraftMutation.mutate(parsed.data, {
       onSuccess: () => {
         setPublishNotice('Draft saved successfully');
+        setCelebration({
+          open: true,
+          kind: 'draft',
+          title: 'Saved as Draft!',
+          subtitle: 'Your post and threads are safely stored in your drafts.',
+        });
       },
       onError: (err) => {
         pushApiError(err, 'drafts');
@@ -528,6 +811,13 @@ export function AiStudioView() {
         timezone={timezone}
         isGenerating={isPending}
         isPublishing={publishPostsMutation.isPending}
+        saveLabel={
+          editingContext?.status === 'DRAFT'
+            ? 'Update Draft'
+            : editingContext?.status === 'SCHEDULED' || editingContext?.status === 'FAILED'
+              ? 'Update Post'
+              : 'Save Draft'
+        }
         apiErrors={apiErrors}
         onDismissApiError={(id) => setApiErrors((prev) => prev.filter((item) => item.id !== id))}
         onClearApiErrors={() => setApiErrors([])}
@@ -535,6 +825,9 @@ export function AiStudioView() {
         onPost={handlePublishPosts}
         onSaveDraft={handleSaveDraft}
         onReset={handleReset}
+        canDeletePost={Boolean(editingContext?.postId)}
+        isDeletingPost={deletePostMutation.isPending}
+        onDeletePost={handleDeletePost}
       />
 
       <div className="flex-1 min-h-0 w-full p-2.5 md:p-4">
@@ -587,6 +880,8 @@ export function AiStudioView() {
           </div>
         </div>
       </div>
+
+      <StudioCelebrationDialog state={celebration} onClose={() => setCelebration(null)} />
     </div>
   );
 }

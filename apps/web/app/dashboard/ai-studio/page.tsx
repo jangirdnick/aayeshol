@@ -1,3 +1,4 @@
+import * as React from 'react';
 import type { Metadata } from 'next';
 import { AiStudioView } from '@/modular/ai-studio';
 
@@ -8,5 +9,15 @@ export const metadata: Metadata = {
 };
 
 export default function AiStudioPage() {
-  return <AiStudioView />;
+  return (
+    <React.Suspense
+      fallback={
+        <div className="flex h-full items-center justify-center p-8 text-xs text-muted-foreground">
+          Loading AI Studio...
+        </div>
+      }
+    >
+      <AiStudioView />
+    </React.Suspense>
+  );
 }

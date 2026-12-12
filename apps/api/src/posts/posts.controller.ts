@@ -6,6 +6,7 @@ import {
   HttpCode,
   HttpStatus,
   Param,
+  Patch,
   Post,
   Query,
   Res,
@@ -16,6 +17,11 @@ import { Public } from '../auth/decorators/public.decorator.js';
 import type { AuthenticatedUser } from '../auth/types/auth.types.js';
 import { successResponse } from '../common/response/api-response.js';
 import { PostStatus } from '../generated/prisma/enums.js';
+import {
+  CalendarDayQueryDto,
+  CalendarOverviewQueryDto,
+  UpdatePostDto,
+} from './dto/calendar.dto.js';
 import { PostIdParamDto, PublishPostsDto } from './dto/publish.dto.js';
 import { PostsService } from './posts.service.js';
 import { InstagramPublisherService } from './publishers/instagram.publisher.js';
@@ -40,6 +46,32 @@ export class PostsController {
     return successResponse(msg, result);
   }
 
+  @Get('calendar')
+  @HttpCode(HttpStatus.OK)
+  async getCalendarOverview(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: CalendarOverviewQueryDto,
+  ) {
+    const overview = await this.postsService.getCalendarOverview(user.userId, query);
+    return successResponse('Calendar overview retrieved successfully', overview);
+  }
+
+  @Get('calendar/day')
+  @HttpCode(HttpStatus.OK)
+  async getCalendarDayPosts(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: CalendarDayQueryDto,
+  ) {
+    const page = await this.postsService.getCalendarDayPosts(user.userId, query);
+    return successResponse('Calendar day posts retrieved successfully', page);
+  }
+
+  @Public()
+  @Get('media-proxy/:token')
+  async streamSignedMedia(@Param('token') token: string, @Res() res: Response) {
+    await this.instagramPublisher.streamSignedDriveMedia(token, res);
+  }
+
   @Get()
   @HttpCode(HttpStatus.OK)
   async getPosts(@CurrentUser() user: AuthenticatedUser, @Query('status') status?: PostStatus) {
@@ -47,10 +79,22 @@ export class PostsController {
     return successResponse('Posts retrieved successfully', posts);
   }
 
-  @Public()
-  @Get('media-proxy/:token')
-  async streamSignedMedia(@Param('token') token: string, @Res() res: Response) {
-    await this.instagramPublisher.streamSignedDriveMedia(token, res);
+  @Get(':id')
+  @HttpCode(HttpStatus.OK)
+  async getPostDetail(@CurrentUser() user: AuthenticatedUser, @Param() params: PostIdParamDto) {
+    const detail = await this.postsService.getPostThreadDetail(user.userId, params.id);
+    return successResponse('Post details retrieved successfully', detail);
+  }
+
+  @Patch(':id')
+  @HttpCode(HttpStatus.OK)
+  async updatePost(
+    @CurrentUser() user: AuthenticatedUser,
+    @Param() params: PostIdParamDto,
+    @Body() dto: UpdatePostDto,
+  ) {
+    const updated = await this.postsService.updatePost(user.userId, params.id, dto);
+    return successResponse('Post updated successfully', updated);
   }
 
   @Delete(':id')
@@ -60,6 +104,6 @@ export class PostsController {
     @Param() params: PostIdParamDto,
   ) {
     const result = await this.postsService.cancelScheduledPost(user.userId, params.id);
-    return successResponse('Scheduled post cancelled successfully', result);
+    return successResponse('Post deleted successfully', result);
   }
 }

@@ -27,7 +27,7 @@ apps/api/
 │   ├── ai-content/                  # AI Content Generation & AI Studio Engine
 │   │   ├── agents/                  # Multi-Agent Architecture (Split by Execution Priority)
 │   │   │   ├── priority-1/          # Pre-Gen Context: AuxContextAgent
-│   │   │   │   ├── aux.agent.ts     # Groq LPU (qwen) + OpenRouter 2-tier fallback
+│   │   │   │   ├── aux.agent.ts     # OpenRouter vision/JSON models (nemotron / gemma-4 fallback)
 │   │   │   │   └── aux.types.ts     # AuxAgentInput, AuxOutputSchema, AuxOutput, ModelTier
 │   │   │   ├── priority-2/          # Content Generation: Parallel Platform Agents
 │   │   │   │   ├── x.agent.ts       # Twitter/X threads (1-5 tweets, <=280 chars each)
@@ -69,6 +69,16 @@ apps/api/
 │   │   ├── filters/                 # Global HttpExceptionFilter
 │   │   ├── interceptors/            # TransformResponseInterceptor
 │   │   └── response/                # Standard ApiResponse<T> envelopes (successResponse, errorResponse)
+│   ├── drafts/                      # SocialPost DRAFT CRUD & Thread Group Management
+│   │   ├── dto/                     # CreateDraft, UpdateDraft, DraftQuery DTOs
+│   │   ├── drafts.controller.ts     # REST endpoints (/api/drafts/*)
+│   │   ├── drafts.service.ts        # Prisma SocialPost (status: DRAFT) persistence
+│   │   └── drafts.module.ts
+│   ├── drive/                       # Google Drive Media Browser & Ephemeral TTL Cache
+│   │   ├── dto/                     # DriveFilesQueryDto, DriveFileIdParamDto
+│   │   ├── drive.controller.ts      # GET /api/drive/files, /api/drive/files/:id/preview
+│   │   ├── drive.service.ts         # Drive API v3 listing, ownership checks, TTL temp storage
+│   │   └── drive.module.ts
 │   ├── generated/                   # Generated Prisma 7 client outputs
 │   │   └── prisma/                  # Type-safe client bindings
 │   ├── infrastructure/              # Infrastructure-level providers (No controllers)
@@ -76,6 +86,14 @@ apps/api/
 │   │   │   └── cls.module.ts        # @Global() ClsModule.forRoot() with x-request-id seeding
 │   │   ├── mail/                    # Resend email provider and templates
 │   │   └── redis/                   # IORedis centralized connection and cache service
+│   ├── posts/                       # Live & BullMQ Scheduled Publishing + Calendar Engine
+│   │   ├── dto/                     # PublishPostsDto, CalendarQueryDto, CalendarDayQueryDto
+│   │   ├── publishers/              # Platform adapters (LinkedIn, X/Twitter, Instagram, YouTube)
+│   │   ├── utils/                   # Signed media proxy token & URL helpers
+│   │   ├── posts.controller.ts      # /api/posts/publish, /api/posts/media-proxy/:token, /api/posts/calendar/*
+│   │   ├── posts.processor.ts       # BullMQ worker executing delayed scheduled posts
+│   │   ├── posts.service.ts         # Immediate & scheduled publishing, calendar aggregations & day pagination
+│   │   └── posts.module.ts          # BullMQ queue registration & publisher wiring
 │   ├── prisma/                      # PrismaService with PostgreSQL adapter pool
 │   ├── social/                      # Social & Media OAuth Integrations, Token Encryption
 │   │   ├── constants/               # OAuth scopes & Redis state keys (YouTube + Google Drive, LinkedIn, X, Instagram)

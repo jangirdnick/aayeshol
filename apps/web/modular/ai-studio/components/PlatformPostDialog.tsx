@@ -3,13 +3,25 @@
 import * as React from 'react';
 import {
   AlertCircle,
+  Bookmark,
   CalendarClock,
+  ChevronLeft,
+  ChevronRight,
+  Globe,
   HardDrive,
+  Heart,
   ImagePlus,
   Link2,
+  MessageCircle,
+  MessageSquare,
   Minus,
+  Play,
   Plus,
+  Repeat2,
+  Send,
+  ThumbsUp,
   Trash2,
+  Video,
   X,
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
@@ -32,8 +44,9 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { RichTextEditor, stripHtmlToText } from '@/components/ui/rich-text-editor';
 import { PlatformBrandIcon } from '@/modular/integrations/components/PlatformBrandIcon';
+import { useSocialAccountsQuery } from '@/modular/integrations';
 import type { SupportedPlatformId } from '@/modular/integrations/types';
-import { DriveAttachmentStrip, DriveMediaPickerDialog, type DriveMediaItem } from '@/modular/drive';
+import { DriveMediaPickerDialog, DriveThumbnail, type DriveMediaItem } from '@/modular/drive';
 import {
   PLATFORM_POST_RULES,
   createPlatformPostItemSchema,
@@ -57,10 +70,10 @@ const PLATFORM_BRAND_MAP: Record<AITargetPlatform, SupportedPlatformId> = {
 };
 
 const PLATFORM_TEXTAREA_HEIGHT: Record<AITargetPlatform, string> = {
-  twitter: 'min-h-[160px]',
-  linkedin: 'min-h-[340px]',
-  instagram: 'min-h-[240px]',
-  youtube: 'min-h-[360px]',
+  twitter: 'min-h-[120px]',
+  linkedin: 'min-h-[260px]',
+  instagram: 'min-h-[200px]',
+  youtube: 'min-h-[280px]',
 };
 
 const PLATFORM_DIALOG_STYLE: Record<
@@ -69,40 +82,309 @@ const PLATFORM_DIALOG_STYLE: Record<
     dialogWidth: string;
     cardClass: string;
     badgeClass: string;
-    formatHint: string;
+    headerAccent: string;
+    saveBtnClass: string;
     getListClass: (count: number) => string;
   }
 > = {
   twitter: {
     dialogWidth: 'max-w-2xl',
-    cardClass: 'rounded-2xl border-foreground/20 bg-background/80 shadow-sm',
-    badgeClass: 'border-foreground/25 bg-foreground/10 text-foreground',
-    formatHint: 'Thread timeline • 280 chars',
+    cardClass: 'rounded-2xl border-zinc-800 bg-[#000000]',
+    badgeClass: 'border-zinc-700 bg-zinc-900 text-zinc-100',
+    headerAccent: 'border-t border-t-[#1D9BF0]/20',
+    saveBtnClass: 'bg-[#EFF3F4] text-[#0F1419] hover:bg-[#D7DBDC]',
     getListClass: () => 'flex flex-col max-w-xl mx-auto w-full',
   },
   linkedin: {
-    dialogWidth: 'max-w-4xl',
-    cardClass: 'rounded-xl border-[#0A66C2]/40 bg-[#0A66C2]/[0.04] shadow-sm',
-    badgeClass: 'border-[#0A66C2]/45 bg-[#0A66C2]/15 text-[#70B5F9]',
-    formatHint: 'B2B Feed • ~210 char fold',
+    dialogWidth: 'max-w-3xl',
+    cardClass: 'rounded-xl border-[#38434F] bg-[#1B1F23]',
+    badgeClass: 'border-[#0A66C2]/50 bg-[#0A66C2]/15 text-[#70B5F9]',
+    headerAccent: 'border-t border-t-[#0A66C2]/20',
+    saveBtnClass: 'bg-[#0A66C2] text-white hover:bg-[#004182]',
     getListClass: () => 'flex flex-col gap-4 max-w-2xl mx-auto w-full',
   },
   instagram: {
     dialogWidth: 'max-w-4xl',
-    cardClass: 'rounded-2xl border-[#E1306C]/35 bg-[#E1306C]/[0.04] shadow-sm',
+    cardClass: 'rounded-2xl border-zinc-800 bg-[#121214]',
     badgeClass: 'border-[#E1306C]/45 bg-[#E1306C]/15 text-[#F472B6]',
-    formatHint: 'Visual post • Media URL required',
-    getListClass: (count) =>
-      count > 1 ? 'grid grid-cols-1 md:grid-cols-2 gap-4' : 'flex flex-col max-w-lg mx-auto w-full',
+    headerAccent: 'border-t border-t-[#E1306C]/20',
+    saveBtnClass: 'bg-[#0095F6] text-white hover:bg-[#1877F2]',
+    getListClass: () => 'flex flex-col gap-5 max-w-4xl mx-auto w-full',
   },
   youtube: {
     dialogWidth: 'max-w-5xl',
-    cardClass: 'rounded-xl border-[#FF0000]/35 bg-[#FF0000]/[0.04] shadow-sm',
+    cardClass: 'rounded-xl border-zinc-800 bg-[#0F0F0F]',
     badgeClass: 'border-[#FF0000]/45 bg-[#FF0000]/15 text-[#F87171]',
-    formatHint: '16:9 Studio • Drive video required',
-    getListClass: () => 'flex flex-col gap-4 max-w-4xl mx-auto w-full',
+    headerAccent: 'border-t border-t-[#FF0000]/20',
+    saveBtnClass: 'bg-[#FF0000] text-white hover:bg-[#CC0000]',
+    getListClass: () => 'flex flex-col gap-5 max-w-4xl mx-auto w-full',
   },
 };
+
+type ResolvedMediaItem =
+  { key: string; kind: 'drive'; file: DriveMediaItem } | { key: string; kind: 'url'; url: string };
+
+function buildResolvedMedia(post: PlatformPostItem): ResolvedMediaItem[] {
+  const items: ResolvedMediaItem[] = (post.driveFiles ?? []).map((file) => ({
+    key: `drive-${file.id}`,
+    kind: 'drive',
+    file,
+  }));
+  const trimmedUrl = post.mediaUrl?.trim();
+  if (trimmedUrl) {
+    items.push({ key: `url-${trimmedUrl}`, kind: 'url', url: trimmedUrl });
+  }
+  return items;
+}
+
+function MediaTile({
+  item,
+  onRemove,
+  extraCount,
+  showVideoBadge,
+}: {
+  item: ResolvedMediaItem;
+  onRemove: () => void;
+  extraCount?: number;
+  showVideoBadge?: boolean;
+}) {
+  const isVideo =
+    item.kind === 'drive'
+      ? item.file.category === 'video'
+      : /\.(mp4|mov|webm|m4v)(\?|$)/i.test(item.url);
+
+  return (
+    <div className="group relative h-full w-full overflow-hidden bg-zinc-950">
+      {item.kind === 'drive' ? (
+        <DriveThumbnail
+          fileId={item.file.id}
+          name={item.file.name}
+          category={item.file.category}
+          hasThumbnail={item.file.hasThumbnail}
+          className="h-full w-full"
+        />
+      ) : isVideo ? (
+        <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-zinc-950 p-3 text-center">
+          <Video className="size-6 text-muted-foreground" />
+          <span className="text-[11px] text-muted-foreground truncate max-w-full">{item.url}</span>
+        </div>
+      ) : (
+        <img src={item.url} alt="Attached media" className="h-full w-full object-cover" />
+      )}
+
+      {(isVideo || showVideoBadge) && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/20">
+          <div className="flex size-10 items-center justify-center rounded-full bg-black/70 text-white border border-white/20">
+            <Play className="size-4 fill-current ml-0.5" />
+          </div>
+        </div>
+      )}
+
+      {extraCount && extraCount > 0 ? (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/60 text-lg font-bold text-white">
+          +{extraCount}
+        </div>
+      ) : null}
+
+      <button
+        type="button"
+        onClick={(e) => {
+          e.stopPropagation();
+          onRemove();
+        }}
+        aria-label="Remove media"
+        className="absolute right-2 top-2 z-10 flex size-6 items-center justify-center rounded-full bg-black/75 text-white/90 hover:bg-black hover:text-white border border-white/15 transition-opacity cursor-pointer"
+      >
+        <X className="size-3.5" />
+      </button>
+    </div>
+  );
+}
+
+function PlatformMediaCollage({
+  platform,
+  items,
+  onRemoveItem,
+}: {
+  platform: 'twitter' | 'linkedin';
+  items: ResolvedMediaItem[];
+  onRemoveItem: (item: ResolvedMediaItem) => void;
+}) {
+  if (items.length === 0) return null;
+
+  const visible = items.slice(0, 4);
+  const overflow = items.length > 4 ? items.length - 4 : 0;
+
+  if (platform === 'twitter') {
+    const gridClass =
+      visible.length === 1
+        ? 'grid-cols-1 aspect-video max-h-72'
+        : visible.length === 2
+          ? 'grid-cols-2 aspect-[16/9]'
+          : 'grid-cols-2 grid-rows-2 aspect-[16/9]';
+
+    return (
+      <div
+        className={cn(
+          'grid gap-0.5 overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-900',
+          gridClass,
+        )}
+      >
+        {visible.map((item, idx) => (
+          <div
+            key={item.key}
+            className={cn(
+              'relative overflow-hidden',
+              visible.length === 3 && idx === 0 && 'row-span-2',
+            )}
+          >
+            <MediaTile
+              item={item}
+              onRemove={() => onRemoveItem(item)}
+              extraCount={idx === 3 ? overflow : undefined}
+            />
+          </div>
+        ))}
+      </div>
+    );
+  }
+
+  // LinkedIn feed collage
+  if (visible.length === 1) {
+    return (
+      <div className="overflow-hidden rounded-lg border border-[#38434F] aspect-video max-h-80 bg-zinc-950">
+        <MediaTile item={visible[0]} onRemove={() => onRemoveItem(visible[0])} />
+      </div>
+    );
+  }
+
+  if (visible.length === 2) {
+    return (
+      <div className="grid grid-cols-2 gap-0.5 overflow-hidden rounded-lg border border-[#38434F] aspect-[16/10] bg-zinc-900">
+        {visible.map((item) => (
+          <MediaTile key={item.key} item={item} onRemove={() => onRemoveItem(item)} />
+        ))}
+      </div>
+    );
+  }
+
+  const bottomItems = visible.slice(1, 4);
+  return (
+    <div className="flex flex-col gap-0.5 overflow-hidden rounded-lg border border-[#38434F] bg-zinc-900">
+      <div className="aspect-[16/9] max-h-60 overflow-hidden">
+        <MediaTile item={visible[0]} onRemove={() => onRemoveItem(visible[0])} />
+      </div>
+      <div
+        className={cn(
+          'grid gap-0.5 aspect-[21/9]',
+          bottomItems.length === 2 ? 'grid-cols-2' : 'grid-cols-3',
+        )}
+      >
+        {bottomItems.map((item, idx) => (
+          <MediaTile
+            key={item.key}
+            item={item}
+            onRemove={() => onRemoveItem(item)}
+            extraCount={idx === bottomItems.length - 1 ? overflow : undefined}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function InstagramMediaCarousel({
+  items,
+  onRemoveItem,
+  onOpenDrive,
+  onOpenUrl,
+}: {
+  items: ResolvedMediaItem[];
+  onRemoveItem: (item: ResolvedMediaItem) => void;
+  onOpenDrive: () => void;
+  onOpenUrl: () => void;
+}) {
+  const [slideIndex, setSlideIndex] = React.useState(0);
+  const safeIndex = items.length > 0 ? Math.min(slideIndex, items.length - 1) : 0;
+  const activeItem = items[safeIndex];
+
+  if (items.length === 0) {
+    return (
+      <div className="flex flex-col items-center gap-3 text-center">
+        <div className="flex size-12 items-center justify-center rounded-full border border-zinc-800 bg-zinc-900 text-muted-foreground">
+          <ImagePlus className="size-5" />
+        </div>
+        <span className="text-xs text-muted-foreground">Attach photo or reel</span>
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onOpenDrive}
+            className="h-7 px-2.5 text-[11px] gap-1 cursor-pointer"
+          >
+            <HardDrive className="size-3" />
+            <span>Drive</span>
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onOpenUrl}
+            className="h-7 px-2.5 text-[11px] gap-1 cursor-pointer"
+          >
+            <Link2 className="size-3" />
+            <span>URL</span>
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="relative h-full w-full min-h-[280px] flex items-center justify-center bg-black">
+      {activeItem && <MediaTile item={activeItem} onRemove={() => onRemoveItem(activeItem)} />}
+
+      {items.length > 1 && (
+        <>
+          <div className="absolute left-3 top-2.5 z-10 rounded-full bg-black/75 px-2.5 py-0.5 text-[11px] font-medium text-white border border-white/15 tabular-nums">
+            {safeIndex + 1} / {items.length}
+          </div>
+          <button
+            type="button"
+            onClick={() => setSlideIndex((prev) => (prev - 1 + items.length) % items.length)}
+            aria-label="Previous media"
+            className="absolute left-2.5 top-1/2 -translate-y-1/2 z-10 flex size-7 items-center justify-center rounded-full bg-black/75 text-white hover:bg-black border border-white/15 cursor-pointer"
+          >
+            <ChevronLeft className="size-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setSlideIndex((prev) => (prev + 1) % items.length)}
+            aria-label="Next media"
+            className="absolute right-2.5 top-1/2 -translate-y-1/2 z-10 flex size-7 items-center justify-center rounded-full bg-black/75 text-white hover:bg-black border border-white/15 cursor-pointer"
+          >
+            <ChevronRight className="size-4" />
+          </button>
+          <div className="absolute bottom-3 left-1/2 -translate-x-1/2 z-10 flex items-center gap-1.5 rounded-full bg-black/60 px-2.5 py-1">
+            {items.map((item, idx) => (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => setSlideIndex(idx)}
+                aria-label={`View media ${idx + 1}`}
+                className={cn(
+                  'size-1.5 rounded-full transition-all cursor-pointer',
+                  idx === safeIndex ? 'bg-white scale-125' : 'bg-white/40 hover:bg-white/70',
+                )}
+              />
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
 
 function createEmptyPost(): PlatformPostItem {
   const id =
@@ -144,6 +426,22 @@ export function PlatformPostDialog({
       setActiveUrlPostIds({});
     }
   }, [open, platform, initialPosts]);
+
+  const { data: socialAccounts = [] } = useSocialAccountsQuery();
+  const connectedAccount = React.useMemo(
+    () =>
+      platform
+        ? socialAccounts.find((acc) => acc.provider === PLATFORM_BRAND_MAP[platform])
+        : undefined,
+    [platform, socialAccounts],
+  );
+
+  const authorName =
+    connectedAccount?.name || (platform ? PLATFORM_POST_RULES[platform].label : '');
+  const authorHandle = connectedAccount?.name
+    ? `@${connectedAccount.name.toLowerCase().replace(/[^a-z0-9]/g, '')}`
+    : `@${platform ?? 'account'}`;
+  const authorAvatar = connectedAccount?.avatar ?? null;
 
   if (!platform) return null;
 
@@ -241,7 +539,8 @@ export function PlatformPostDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
         className={cn(
-          'max-h-[90vh] h-full flex flex-col rounded-xl p-0 overflow-hidden',
+          'max-h-[90vh] h-full flex flex-col rounded-xl p-0 overflow-hidden bg-[#09090B] border-zinc-800',
+          dialogStyle.headerAccent,
           dialogStyle.dialogWidth,
         )}
       >
@@ -253,12 +552,10 @@ export function PlatformPostDialog({
                 className="size-9 rounded-lg"
               />
               <div className="flex flex-col gap-0.5 min-w-0">
-                <DialogTitle className="text-base font-semibold truncate">
-                  {rule.label} Posts
-                </DialogTitle>
+                <DialogTitle className="text-base font-semibold truncate">{rule.label}</DialogTitle>
                 <DialogDescription className="text-xs">
-                  {dialogStyle.formatHint} • Max {rule.maxChars.toLocaleString()} chars • Up to{' '}
-                  {rule.maxPosts} {rule.unitLabel.toLowerCase()}s
+                  Max {rule.maxChars.toLocaleString()} chars • Up to {rule.maxPosts}{' '}
+                  {rule.unitLabel.toLowerCase()}s
                 </DialogDescription>
               </div>
             </div>
@@ -312,48 +609,297 @@ export function PlatformPostDialog({
               const errors = itemErrors[post.id];
               const charCount = stripHtmlToText(post.content).length;
               const isOverLimit = charCount > rule.maxChars;
-              const isLastTwitterThread = platform === 'twitter' && index < draftPosts.length - 1;
+              const hasNextTwitterThread = platform === 'twitter' && index < draftPosts.length - 1;
+              const hasMedia = Boolean(post.driveFiles?.length || post.mediaUrl?.trim());
+              const resolvedMedia = buildResolvedMedia(post);
+              const handleRemoveResolvedMedia = (item: ResolvedMediaItem) => {
+                if (item.kind === 'drive') {
+                  handleUpdatePost(post.id, {
+                    driveFiles: (post.driveFiles ?? []).filter((f) => f.id !== item.file.id),
+                  });
+                } else {
+                  handleUpdatePost(post.id, { mediaUrl: '' });
+                  setActiveUrlPostIds((prev) => ({ ...prev, [post.id]: false }));
+                }
+              };
+              const showUrlInput =
+                activeUrlPostIds[post.id] ||
+                Boolean(post.mediaUrl?.trim()) ||
+                Boolean(errors?.mediaUrl);
 
-              return (
-                <React.Fragment key={post.id}>
+              const avatarNode = authorAvatar ? (
+                <img
+                  src={authorAvatar}
+                  alt={authorName}
+                  className="size-10 rounded-full object-cover border border-border/70 shrink-0"
+                />
+              ) : (
+                <PlatformBrandIcon
+                  platform={PLATFORM_BRAND_MAP[platform]}
+                  className="size-10 rounded-full shrink-0"
+                />
+              );
+
+              const mediaMenu = (
+                <DropdownMenu>
+                  <DropdownMenuTrigger
+                    render={
+                      <Button
+                        type="button"
+                        variant={hasMedia ? 'secondary' : 'outline'}
+                        size="sm"
+                        aria-label={`Attach media to ${rule.unitLabel} ${index + 1}`}
+                        title="Attach media via URL or Google Drive"
+                        className="h-8 px-2.5 text-xs gap-1.5 shrink-0 cursor-pointer"
+                      />
+                    }
+                  >
+                    <ImagePlus className="size-3.5" />
+                    <span>Media</span>
+                    {(post.driveFiles?.length ?? 0) > 0 && (
+                      <Badge
+                        variant="outline"
+                        className="h-4 px-1 text-[10px] rounded-full border-border/70"
+                      >
+                        {post.driveFiles?.length}
+                      </Badge>
+                    )}
+                  </DropdownMenuTrigger>
+                  <DropdownMenuContent align="end" side="top" className="min-w-44">
+                    <DropdownMenuItem
+                      onClick={() => {
+                        setActiveUrlPostIds((prev) => ({ ...prev, [post.id]: true }));
+                      }}
+                    >
+                      <Link2 className="size-3.5" />
+                      <span>Media URL</span>
+                    </DropdownMenuItem>
+                    <DropdownMenuItem
+                      onClick={() => {
+                        if (!post.mediaUrl?.trim()) {
+                          setActiveUrlPostIds((prev) => ({ ...prev, [post.id]: false }));
+                        }
+                        setDrivePickerPostId(post.id);
+                      }}
+                    >
+                      <HardDrive className="size-3.5" />
+                      <span>Google Drive</span>
+                    </DropdownMenuItem>
+                  </DropdownMenuContent>
+                </DropdownMenu>
+              );
+
+              const scheduleInput = (
+                <div className="flex flex-col gap-1 flex-1 min-w-0">
+                  <div className="relative">
+                    <CalendarClock className="size-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                    <Input
+                      type="datetime-local"
+                      value={post.scheduledAt ?? ''}
+                      onChange={(e) => handleUpdatePost(post.id, { scheduledAt: e.target.value })}
+                      aria-label={`Schedule time for ${rule.unitLabel} ${index + 1}`}
+                      aria-invalid={Boolean(errors?.scheduledAt)}
+                      className={cn(
+                        'pl-8 h-8 text-xs bg-background/70',
+                        errors?.scheduledAt && 'border-destructive focus-visible:ring-destructive',
+                      )}
+                    />
+                  </div>
+                  {errors?.scheduledAt && (
+                    <p className="text-xs text-destructive" role="alert">
+                      {errors.scheduledAt}
+                    </p>
+                  )}
+                </div>
+              );
+
+              const mediaAttachmentsBlock = showUrlInput ? (
+                <div className="flex flex-col gap-1.5">
+                  <div className="relative flex items-center gap-1.5">
+                    <div className="relative flex-1">
+                      <Link2 className="size-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                      <Input
+                        type="url"
+                        value={post.mediaUrl ?? ''}
+                        onChange={(e) => handleUpdatePost(post.id, { mediaUrl: e.target.value })}
+                        aria-invalid={Boolean(errors?.mediaUrl)}
+                        placeholder="Paste media URL (https://...)"
+                        className={cn(
+                          'pl-8 pr-8 h-8 text-xs bg-background/70',
+                          errors?.mediaUrl && 'border-destructive focus-visible:ring-destructive',
+                        )}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleUpdatePost(post.id, { mediaUrl: '' });
+                          setActiveUrlPostIds((prev) => ({ ...prev, [post.id]: false }));
+                        }}
+                        aria-label="Clear media URL"
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+                      >
+                        <X className="size-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                  {errors?.mediaUrl && (
+                    <p className="text-xs text-destructive" role="alert">
+                      {errors.mediaUrl}
+                    </p>
+                  )}
+                </div>
+              ) : null;
+
+              if (platform === 'twitter') {
+                return (
                   <div
+                    key={post.id}
                     className={cn(
-                      'h-fit flex flex-col gap-3 border p-4 transition-colors',
-                      dialogStyle.cardClass,
-                      errors?.content || errors?.mediaUrl ? 'border-destructive/60' : '',
+                      'flex gap-3 px-4 pt-4 pb-3 border-x border-border/80 bg-[#000000] transition-colors',
+                      index === 0 && 'rounded-t-2xl border-t',
+                      !hasNextTwitterThread && 'rounded-b-2xl border-b',
+                      (errors?.content || errors?.mediaUrl) && 'border-destructive/60',
                     )}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <Badge
-                          variant="outline"
-                          className={cn('rounded-full text-[11px]', dialogStyle.badgeClass)}
+                    {/* Left Avatar + Thread Line */}
+                    <div className="flex flex-col items-center shrink-0">
+                      {avatarNode}
+                      {hasNextTwitterThread && (
+                        <div className="w-0.5 flex-1 bg-border/80 mt-2 rounded-full min-h-6" />
+                      )}
+                    </div>
+
+                    {/* Right Tweet Column */}
+                    <div className="flex flex-col gap-2.5 flex-1 min-w-0">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-1.5 min-w-0 text-xs">
+                          <span className="font-semibold text-foreground truncate">
+                            {authorName}
+                          </span>
+                          <span className="text-muted-foreground truncate">
+                            {authorHandle} · #{index + 1}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span
+                            className={cn(
+                              'text-[11px] font-medium tabular-nums',
+                              isOverLimit ? 'text-destructive' : 'text-muted-foreground',
+                            )}
+                          >
+                            {charCount} / {rule.maxChars}
+                          </span>
+                          {draftPosts.length > 1 && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handleRemovePost(post.id)}
+                              aria-label={`Remove ${rule.unitLabel} ${index + 1}`}
+                              className="size-6 p-0 text-muted-foreground hover:text-destructive cursor-pointer"
+                            >
+                              <Trash2 className="size-3.5" />
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-col gap-1.5">
+                        <RichTextEditor
+                          value={post.content}
+                          onChange={(html) => handleUpdatePost(post.id, { content: html })}
+                          ariaInvalid={Boolean(errors?.content)}
+                          placeholder={
+                            index === 0 ? "What's happening?" : `Add tweet #${index + 1}...`
+                          }
+                          editorMinHeightClassName={PLATFORM_TEXTAREA_HEIGHT.twitter}
+                        />
+                        {errors?.content && (
+                          <p className="text-xs text-destructive" role="alert">
+                            {errors.content}
+                          </p>
+                        )}
+                      </div>
+
+                      <PlatformMediaCollage
+                        platform="twitter"
+                        items={resolvedMedia}
+                        onRemoveItem={handleRemoveResolvedMedia}
+                      />
+
+                      {mediaAttachmentsBlock}
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-border/50">
+                        <div className="flex items-center gap-2 flex-1 min-w-[200px]">
+                          {mediaMenu}
+                          {scheduleInput}
+                        </div>
+                        <div
+                          className="hidden sm:flex items-center gap-3.5 text-muted-foreground/60 pl-2"
+                          aria-hidden="true"
                         >
-                          {rule.unitLabel} #{index + 1}
-                        </Badge>
+                          <MessageCircle className="size-3.5" />
+                          <Repeat2 className="size-3.5" />
+                          <Heart className="size-3.5" />
+                          <Bookmark className="size-3.5" />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              }
+
+              if (platform === 'linkedin') {
+                return (
+                  <div
+                    key={post.id}
+                    className={cn(
+                      'flex flex-col gap-3 border p-4 transition-colors',
+                      dialogStyle.cardClass,
+                      (errors?.content || errors?.mediaUrl) && 'border-destructive/60',
+                    )}
+                  >
+                    {/* LinkedIn Author Header */}
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {avatarNode}
+                        <div className="flex flex-col min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <span className="text-sm font-semibold text-foreground truncate">
+                              {authorName}
+                            </span>
+                            <span className="text-xs text-muted-foreground">• You</span>
+                          </div>
+                          <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                            <span>Post to Anyone</span>
+                            <span>•</span>
+                            <Globe className="size-3" />
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2 shrink-0">
                         <span
                           className={cn(
-                            'text-[11px] font-medium',
+                            'text-[11px] font-medium tabular-nums',
                             isOverLimit ? 'text-destructive' : 'text-muted-foreground',
                           )}
                         >
                           {charCount.toLocaleString()} / {rule.maxChars.toLocaleString()}
                         </span>
+                        {draftPosts.length > 1 && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => handleRemovePost(post.id)}
+                            aria-label={`Remove ${rule.unitLabel} ${index + 1}`}
+                            className="size-7 p-0 text-muted-foreground hover:text-destructive cursor-pointer"
+                          >
+                            <Trash2 className="size-3.5" />
+                          </Button>
+                        )}
                       </div>
-
-                      {draftPosts.length > 1 && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => handleRemovePost(post.id)}
-                          aria-label={`Remove ${rule.unitLabel} ${index + 1}`}
-                          className="h-7 px-2 text-[11px] text-muted-foreground hover:text-destructive gap-1 cursor-pointer"
-                        >
-                          <Trash2 className="size-3" />
-                          <span>Remove</span>
-                        </Button>
-                      )}
                     </div>
 
                     <div className="flex flex-col gap-1.5">
@@ -361,8 +907,8 @@ export function PlatformPostDialog({
                         value={post.content}
                         onChange={(html) => handleUpdatePost(post.id, { content: html })}
                         ariaInvalid={Boolean(errors?.content)}
-                        placeholder={`Write ${rule.label} ${rule.unitLabel.toLowerCase()} #${index + 1}...`}
-                        editorMinHeightClassName={PLATFORM_TEXTAREA_HEIGHT[platform]}
+                        placeholder="Share your thoughts ..."
+                        editorMinHeightClassName={PLATFORM_TEXTAREA_HEIGHT.linkedin}
                       />
                       {errors?.content && (
                         <p className="text-xs text-destructive" role="alert">
@@ -371,147 +917,222 @@ export function PlatformPostDialog({
                       )}
                     </div>
 
-                    <div className="flex flex-col gap-2">
-                      <div className="flex items-start gap-2">
-                        <div className="flex flex-col gap-1.5 flex-1 min-w-0">
-                          <div className="relative">
-                            <CalendarClock className="size-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                            <Input
-                              type="datetime-local"
-                              value={post.scheduledAt ?? ''}
-                              onChange={(e) =>
-                                handleUpdatePost(post.id, { scheduledAt: e.target.value })
-                              }
-                              aria-label={`Schedule time for ${rule.unitLabel} ${index + 1}`}
-                              aria-invalid={Boolean(errors?.scheduledAt)}
-                              title="Optional schedule time (leave empty for AI 24/7 peak)"
-                              className={cn(
-                                'pl-8 h-8 text-xs bg-background/70',
-                                errors?.scheduledAt &&
-                                  'border-destructive focus-visible:ring-destructive',
-                              )}
-                            />
-                          </div>
-                          {errors?.scheduledAt && (
-                            <p className="text-xs text-destructive" role="alert">
-                              {errors.scheduledAt}
-                            </p>
-                          )}
-                        </div>
+                    <PlatformMediaCollage
+                      platform="linkedin"
+                      items={resolvedMedia}
+                      onRemoveItem={handleRemoveResolvedMedia}
+                    />
 
-                        <DropdownMenu>
-                          <DropdownMenuTrigger
-                            render={
-                              <Button
-                                type="button"
-                                variant={
-                                  post.driveFiles?.length || post.mediaUrl?.trim()
-                                    ? 'secondary'
-                                    : 'outline'
-                                }
-                                size="sm"
-                                aria-label={`Attach media to ${rule.unitLabel} ${index + 1}`}
-                                title="Attach media via URL or Google Drive"
-                                className="h-8 px-2.5 text-xs gap-1.5 shrink-0 cursor-pointer"
-                              />
-                            }
-                          >
-                            <ImagePlus className="size-3.5" />
-                            <span>Media</span>
-                            {(post.driveFiles?.length ?? 0) > 0 && (
-                              <Badge
-                                variant="outline"
-                                className="h-4 px-1 text-[10px] rounded-full border-border/70"
-                              >
-                                {post.driveFiles?.length}
-                              </Badge>
-                            )}
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" side="top" className="min-w-44">
-                            <DropdownMenuItem
-                              onClick={() => {
-                                setActiveUrlPostIds((prev) => ({ ...prev, [post.id]: true }));
-                              }}
-                            >
-                              <Link2 className="size-3.5" />
-                              <span>Media URL</span>
-                            </DropdownMenuItem>
-                            <DropdownMenuItem
-                              onClick={() => {
-                                if (!post.mediaUrl?.trim()) {
-                                  setActiveUrlPostIds((prev) => ({ ...prev, [post.id]: false }));
-                                }
-                                setDrivePickerPostId(post.id);
-                              }}
-                            >
-                              <HardDrive className="size-3.5" />
-                              <span>Google Drive</span>
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
+                    {mediaAttachmentsBlock}
+
+                    {/* LinkedIn Controls + Action Bar */}
+                    <div className="flex items-center gap-2 pt-1">
+                      {scheduleInput}
+                      {mediaMenu}
+                    </div>
+
+                    <div
+                      className="grid grid-cols-4 border-t border-border/50 pt-2.5 text-xs text-muted-foreground/75"
+                      aria-hidden="true"
+                    >
+                      <div className="flex items-center justify-center gap-1.5">
+                        <ThumbsUp className="size-3.5" />
+                        <span>Like</span>
                       </div>
+                      <div className="flex items-center justify-center gap-1.5">
+                        <MessageSquare className="size-3.5" />
+                        <span>Comment</span>
+                      </div>
+                      <div className="flex items-center justify-center gap-1.5">
+                        <Repeat2 className="size-3.5" />
+                        <span>Repost</span>
+                      </div>
+                      <div className="flex items-center justify-center gap-1.5">
+                        <Send className="size-3.5" />
+                        <span>Send</span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              }
 
-                      {(activeUrlPostIds[post.id] ||
-                        Boolean(post.mediaUrl?.trim()) ||
-                        Boolean(errors?.mediaUrl)) && (
-                        <div className="flex flex-col gap-1.5">
-                          <div className="relative flex items-center gap-1.5">
-                            <div className="relative flex-1">
-                              <Link2 className="size-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-                              <Input
-                                type="url"
-                                value={post.mediaUrl ?? ''}
-                                onChange={(e) =>
-                                  handleUpdatePost(post.id, { mediaUrl: e.target.value })
-                                }
-                                aria-invalid={Boolean(errors?.mediaUrl)}
-                                placeholder="Paste media URL (https://...)"
-                                className={cn(
-                                  'pl-8 pr-8 h-8 text-xs bg-background/70',
-                                  errors?.mediaUrl &&
-                                    'border-destructive focus-visible:ring-destructive',
-                                )}
-                              />
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  handleUpdatePost(post.id, { mediaUrl: '' });
-                                  setActiveUrlPostIds((prev) => ({ ...prev, [post.id]: false }));
-                                }}
-                                aria-label="Clear media URL"
-                                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
-                              >
-                                <X className="size-3.5" />
-                              </button>
-                            </div>
-                          </div>
-                          {errors?.mediaUrl && (
-                            <p className="text-xs text-destructive" role="alert">
-                              {errors.mediaUrl}
-                            </p>
-                          )}
-                        </div>
-                      )}
-
-                      <DriveAttachmentStrip
-                        items={post.driveFiles ?? []}
-                        onRemove={(fileId) =>
-                          handleUpdatePost(post.id, {
-                            driveFiles: (post.driveFiles ?? []).filter((f) => f.id !== fileId),
-                          })
+              if (platform === 'instagram') {
+                return (
+                  <div
+                    key={post.id}
+                    className={cn(
+                      'grid grid-cols-1 md:grid-cols-12 overflow-hidden border transition-colors',
+                      dialogStyle.cardClass,
+                      (errors?.content || errors?.mediaUrl) && 'border-destructive/60',
+                    )}
+                  >
+                    {/* Left Media Stage (Instagram Split View / Carousel) */}
+                    <div className="md:col-span-5 bg-black border-b md:border-b-0 md:border-r border-zinc-800 flex flex-col items-center justify-center min-h-[280px]">
+                      <InstagramMediaCarousel
+                        items={resolvedMedia}
+                        onRemoveItem={handleRemoveResolvedMedia}
+                        onOpenDrive={() => setDrivePickerPostId(post.id)}
+                        onOpenUrl={() =>
+                          setActiveUrlPostIds((prev) => ({ ...prev, [post.id]: true }))
                         }
                       />
                     </div>
-                  </div>
-                  {isLastTwitterThread && (
-                    <div className="flex items-center gap-2 pl-6 py-1" aria-hidden="true">
-                      <div className="h-5 w-0.5 bg-foreground/25 rounded-full" />
-                      <span className="text-[10px] font-medium text-muted-foreground">
-                        Thread reply #{index + 2}
-                      </span>
+
+                    {/* Right Caption + Settings Column */}
+                    <div className="md:col-span-7 flex flex-col gap-3 p-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          {avatarNode}
+                          <span className="text-xs font-semibold text-foreground truncate">
+                            {authorHandle}
+                          </span>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <span
+                            className={cn(
+                              'text-[11px] font-medium tabular-nums',
+                              isOverLimit ? 'text-destructive' : 'text-muted-foreground',
+                            )}
+                          >
+                            {charCount.toLocaleString()} / {rule.maxChars.toLocaleString()}
+                          </span>
+                          {draftPosts.length > 1 && (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handleRemovePost(post.id)}
+                              aria-label={`Remove ${rule.unitLabel} ${index + 1}`}
+                              className="size-7 p-0 text-muted-foreground hover:text-destructive cursor-pointer"
+                            >
+                              <Trash2 className="size-3.5" />
+                            </Button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex flex-col gap-1.5">
+                        <RichTextEditor
+                          value={post.content}
+                          onChange={(html) => handleUpdatePost(post.id, { content: html })}
+                          ariaInvalid={Boolean(errors?.content)}
+                          placeholder="Add a caption..."
+                          editorMinHeightClassName={PLATFORM_TEXTAREA_HEIGHT.instagram}
+                        />
+                        {errors?.content && (
+                          <p className="text-xs text-destructive" role="alert">
+                            {errors.content}
+                          </p>
+                        )}
+                      </div>
+
+                      {mediaAttachmentsBlock}
+
+                      <div className="flex items-center gap-2 pt-1 border-t border-border/50">
+                        {scheduleInput}
+                        {mediaMenu}
+                      </div>
                     </div>
+                  </div>
+                );
+              }
+
+              // YouTube Studio 2-Column Layout
+              const primaryYoutubeMedia = resolvedMedia[0];
+              return (
+                <div
+                  key={post.id}
+                  className={cn(
+                    'grid grid-cols-1 md:grid-cols-12 gap-4 border p-4 transition-colors',
+                    dialogStyle.cardClass,
+                    (errors?.content || errors?.mediaUrl) && 'border-destructive/60',
                   )}
-                </React.Fragment>
+                >
+                  <div className="md:col-span-7 flex flex-col gap-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {avatarNode}
+                        <div className="flex flex-col min-w-0">
+                          <span className="text-xs font-semibold text-foreground truncate">
+                            {authorName}
+                          </span>
+                          <span className="text-[11px] text-muted-foreground">
+                            Video #{index + 1}
+                          </span>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <span
+                          className={cn(
+                            'text-[11px] font-medium tabular-nums',
+                            isOverLimit ? 'text-destructive' : 'text-muted-foreground',
+                          )}
+                        >
+                          {charCount.toLocaleString()} / {rule.maxChars.toLocaleString()}
+                        </span>
+                        {draftPosts.length > 1 && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => handleRemovePost(post.id)}
+                            aria-label={`Remove ${rule.unitLabel} ${index + 1}`}
+                            className="size-7 p-0 text-muted-foreground hover:text-destructive cursor-pointer"
+                          >
+                            <Trash2 className="size-3.5" />
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="flex flex-col gap-1.5">
+                      <RichTextEditor
+                        value={post.content}
+                        onChange={(html) => handleUpdatePost(post.id, { content: html })}
+                        ariaInvalid={Boolean(errors?.content)}
+                        placeholder="Tell viewers about your video..."
+                        editorMinHeightClassName={PLATFORM_TEXTAREA_HEIGHT.youtube}
+                      />
+                      {errors?.content && (
+                        <p className="text-xs text-destructive" role="alert">
+                          {errors.content}
+                        </p>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Right 16:9 Video Stage & Schedule */}
+                  <div className="md:col-span-5 flex flex-col gap-3">
+                    <div className="aspect-video rounded-lg overflow-hidden border border-zinc-800 bg-black flex flex-col items-center justify-center text-center">
+                      {primaryYoutubeMedia ? (
+                        <MediaTile
+                          item={primaryYoutubeMedia}
+                          showVideoBadge
+                          extraCount={
+                            resolvedMedia.length > 1 ? resolvedMedia.length - 1 : undefined
+                          }
+                          onRemove={() => handleRemoveResolvedMedia(primaryYoutubeMedia)}
+                        />
+                      ) : (
+                        <div className="flex flex-col items-center gap-2 p-3">
+                          <div className="flex size-10 items-center justify-center rounded-full bg-zinc-900 text-muted-foreground">
+                            <Play className="size-4" />
+                          </div>
+                          <span className="text-[11px] text-muted-foreground">
+                            16:9 Video Preview
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      {mediaMenu}
+                      {scheduleInput}
+                    </div>
+
+                    {mediaAttachmentsBlock}
+                  </div>
+                </div>
               );
             })}
           </div>
@@ -531,7 +1152,10 @@ export function PlatformPostDialog({
             type="button"
             size="sm"
             onClick={handleSave}
-            className="rounded-md text-xs font-semibold cursor-pointer"
+            className={cn(
+              'rounded-md text-xs font-semibold cursor-pointer',
+              dialogStyle.saveBtnClass,
+            )}
           >
             Save {draftPosts.length} {rule.unitLabel}
             {draftPosts.length === 1 ? '' : 's'}

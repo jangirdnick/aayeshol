@@ -5,3 +5,4 @@ export * from './social.types.js';
 export * from './drive.types.js';
 export * from './draft.types.js';
 export * from './publish.types.js';
+export * from './calendar.types.js';

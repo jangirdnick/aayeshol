@@ -1,5 +1,5 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
-import { BadRequestException, Injectable, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Response } from 'express';
 import { DriveService } from '../../drive/drive.service.js';
@@ -18,6 +18,7 @@ interface SignedProxyPayload {
 
 @Injectable()
 export class InstagramPublisherService implements SocialPlatformPublisher {
+  private readonly logger = new Logger(InstagramPublisherService.name);
   private readonly graphBaseUrl = 'https://graph.instagram.com/v21.0';
   private readonly signingSecret: string;
 
@@ -70,31 +71,62 @@ export class InstagramPublisherService implements SocialPlatformPublisher {
 
   async streamSignedDriveMedia(token: string, res: Response): Promise<void> {
     const { userId, fileId } = this.verifyProxyToken(token);
-    await this.driveService.streamFilePreview(userId, fileId, res);
+    await this.driveService.streamFileContent(userId, fileId, res);
   }
 
   private async waitForContainerReady(
     creationId: string,
     accessToken: string,
-    maxAttempts = 10,
+    maxAttempts = 30,
     intervalMs = 3_000,
   ): Promise<void> {
+    let lastStatusCode: string | undefined;
+
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       const statusRes = await fetch(
-        `${this.graphBaseUrl}/${encodeURIComponent(creationId)}?fields=status_code&access_token=${encodeURIComponent(accessToken)}`,
+        `${this.graphBaseUrl}/${encodeURIComponent(creationId)}?fields=status_code,status&access_token=${encodeURIComponent(accessToken)}`,
       );
       if (statusRes.ok) {
-        const body = (await statusRes.json()) as { status_code?: string };
-        if (body.status_code === 'FINISHED' || !body.status_code) {
+        const body = (await statusRes.json()) as { status_code?: string; status?: string };
+        lastStatusCode = body.status_code;
+        if (body.status_code === 'FINISHED') {
           return;
         }
         if (body.status_code === 'ERROR' || body.status_code === 'EXPIRED') {
           throw new BadRequestException(
-            `Instagram media container processing failed with status: ${body.status_code}`,
+            `Instagram media container processing failed (${body.status_code}): ${body.status || 'Unknown processing error.'}`,
           );
         }
       }
       await new Promise((resolve) => setTimeout(resolve, intervalMs));
+    }
+
+    if (lastStatusCode && lastStatusCode !== 'FINISHED') {
+      throw new BadRequestException(
+        `Instagram media processing timed out (current status: ${lastStatusCode}). Please try again in a moment.`,
+      );
+    }
+  }
+
+  private async fetchPublishedPermalink(
+    mediaId: string,
+    accessToken: string,
+  ): Promise<string | undefined> {
+    try {
+      const res = await fetch(
+        `${this.graphBaseUrl}/${encodeURIComponent(mediaId)}?fields=permalink&access_token=${encodeURIComponent(accessToken)}`,
+        { signal: AbortSignal.timeout(8_000) },
+      );
+      if (!res.ok) {
+        this.logger.warn(`Instagram permalink lookup failed (${res.status}) for media ${mediaId}`);
+        return undefined;
+      }
+      const data = (await res.json()) as { permalink?: string };
+      return data.permalink?.trim() || undefined;
+    } catch (error: unknown) {
+      const msg = error instanceof Error ? error.message : String(error);
+      this.logger.warn(`Instagram permalink lookup error for media ${mediaId}: ${msg}`);
+      return undefined;
     }
   }
 
@@ -108,159 +140,72 @@ export class InstagramPublisherService implements SocialPlatformPublisher {
       await this.waitForContainerReady(creationId, accessToken);
     }
 
-    const publishParams = new URLSearchParams({
-      creation_id: creationId,
-      access_token: accessToken,
-    });
+    const maxPublishRetries = 3;
+    for (let attempt = 1; attempt <= maxPublishRetries; attempt++) {
+      const publishParams = new URLSearchParams({
+        creation_id: creationId,
+        access_token: accessToken,
+      });
 
-    const publishRes = await fetch(
-      `${this.graphBaseUrl}/${encodeURIComponent(providerId)}/media_publish`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: publishParams.toString(),
-      },
-    );
+      const publishRes = await fetch(
+        `${this.graphBaseUrl}/${encodeURIComponent(providerId)}/media_publish`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: publishParams.toString(),
+        },
+      );
 
-    if (!publishRes.ok) {
+      if (publishRes.ok) {
+        const publishData = (await publishRes.json()) as { id?: string };
+        const publishedId = publishData.id ?? creationId;
+        const externalUrl = await this.fetchPublishedPermalink(publishedId, accessToken);
+        return { externalPostId: publishedId, externalUrl };
+      }
+
       const errText = await publishRes.text();
+      const isTransientNotReady =
+        errText.includes('"code":9007') || errText.includes('Media ID is not available');
+
+      if (isTransientNotReady && attempt < maxPublishRetries) {
+        await new Promise((resolve) => setTimeout(resolve, 2_500));
+        continue;
+      }
+
       throw new BadRequestException(
         `Instagram media publish failed (${publishRes.status}): ${errText}`,
       );
     }
 
-    const publishData = (await publishRes.json()) as { id?: string };
-    return { externalPostId: publishData.id ?? creationId };
+    throw new BadRequestException('Instagram media publish failed: Media ID is not available.');
   }
 
-  private async publishDriveVideoDirect(
-    input: PublishExecutionInput,
-    accessToken: string,
-    fileId: string,
-  ): Promise<PublishExecutionOutput> {
-    const retrieved = await this.driveService.downloadToTempFile(input.userId, fileId);
-    try {
-      const createParams = new URLSearchParams({
-        access_token: accessToken,
-        media_type: 'REELS',
-        upload_type: 'resumable',
-        caption: input.formattedText,
-      });
+  private resolvePublicBaseUrl(): string {
+    let publicBaseUrl =
+      this.configService.get<string>('API_PUBLIC_URL') ||
+      this.configService.get<string>('BACKEND_URL') ||
+      '';
 
-      const createRes = await fetch(
-        `${this.graphBaseUrl}/${encodeURIComponent(input.providerId)}/media`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-          body: createParams.toString(),
-        },
-      );
-
-      if (!createRes.ok) {
-        const errText = await createRes.text();
-        throw new BadRequestException(
-          `Instagram Reels container creation failed (${createRes.status}): ${errText}`,
-        );
-      }
-
-      const createData = (await createRes.json()) as { id?: string; uri?: string };
-      const creationId = createData.id;
-      if (!creationId) {
-        throw new BadRequestException('Instagram did not return a Reels container ID.');
-      }
-
-      const uploadUrl =
-        createData.uri || `https://rupload.facebook.com/ig-api-upload/v21.0/${creationId}`;
-      const uploadRes = await fetch(uploadUrl, {
-        method: 'POST',
-        headers: {
-          Authorization: `OAuth ${accessToken}`,
-          offset: '0',
-          file_size: String(retrieved.buffer.byteLength),
-          'Content-Type': retrieved.mimeType,
-        },
-        body: new Uint8Array(retrieved.buffer),
-      });
-
-      if (!uploadRes.ok) {
-        const errText = await uploadRes.text();
-        throw new BadRequestException(
-          `Instagram Reels binary upload failed (${uploadRes.status}): ${errText}`,
-        );
-      }
-
-      return this.publishMediaContainer(input.providerId, accessToken, creationId, true);
-    } finally {
-      await retrieved.cleanup();
-    }
-  }
-
-  async publish(input: PublishExecutionInput): Promise<PublishExecutionOutput> {
-    let publicMediaUrl = input.mediaUrls.find((u) => /^https?:\/\//i.test(u));
-    const hasDriveFile = input.driveFileIds.length > 0;
-
-    if (!publicMediaUrl && !hasDriveFile) {
-      throw new BadRequestException(
-        'Instagram requires an image or video (attach via Media URL or Google Drive).',
-      );
-    }
-
-    const { accessToken } = await this.socialService.getDecryptedTokens(input.accountId);
-
-    if (!publicMediaUrl && hasDriveFile) {
-      const fileId = input.driveFileIds[0];
-      const metadata = await this.driveService.getAuthorizedFileMetadata(input.userId, fileId);
-
-      if (metadata.category === 'video') {
-        return this.publishDriveVideoDirect(input, accessToken, fileId);
-      }
-
-      let publicBaseUrl =
-        this.configService.get<string>('API_PUBLIC_URL') ||
-        this.configService.get<string>('BACKEND_URL') ||
-        '';
-
-      if (!publicBaseUrl) {
-        const igCallback = this.configService.get<string>('INSTAGRAM_CALLBACK_URL') || '';
-        if (/^https:\/\//i.test(igCallback)) {
-          try {
-            publicBaseUrl = new URL(igCallback).origin;
-          } catch {
-            publicBaseUrl = '';
-          }
+    if (!publicBaseUrl) {
+      const igCallback = this.configService.get<string>('INSTAGRAM_CALLBACK_URL') || '';
+      if (/^https:\/\//i.test(igCallback)) {
+        try {
+          publicBaseUrl = new URL(igCallback).origin;
+        } catch {
+          publicBaseUrl = '';
         }
       }
-
-      const isPublicHttps =
-        /^https:\/\//i.test(publicBaseUrl) && !/localhost|127\.0\.0\.1/i.test(publicBaseUrl);
-
-      if (!isPublicHttps) {
-        throw new BadRequestException(
-          'Instagram Graph API requires a public HTTPS image URL (mediaUrl) or API_PUBLIC_URL configured for Google Drive images.',
-        );
-      }
-
-      const signedToken = this.signProxyToken(input.userId, fileId);
-      publicMediaUrl = `${publicBaseUrl.replace(/\/+$/, '')}/api/posts/media-proxy/${signedToken}`;
     }
 
-    const isVideo = /\.(mp4|mov|webm)(\?|$)/i.test(publicMediaUrl!);
-    const containerParams = new URLSearchParams({
-      access_token: accessToken,
-      caption: input.formattedText,
-      ...(isVideo
-        ? { media_type: 'REELS', video_url: publicMediaUrl! }
-        : { image_url: publicMediaUrl! }),
-    });
+    return publicBaseUrl;
+  }
 
-    const createRes = await fetch(
-      `${this.graphBaseUrl}/${encodeURIComponent(input.providerId)}/media`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: containerParams.toString(),
-      },
-    );
+  private async createMediaContainer(providerId: string, params: URLSearchParams): Promise<string> {
+    const createRes = await fetch(`${this.graphBaseUrl}/${encodeURIComponent(providerId)}/media`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: params.toString(),
+    });
 
     if (!createRes.ok) {
       const errText = await createRes.text();
@@ -270,11 +215,96 @@ export class InstagramPublisherService implements SocialPlatformPublisher {
     }
 
     const createData = (await createRes.json()) as { id?: string };
-    const creationId = createData.id;
-    if (!creationId) {
+    if (!createData.id) {
       throw new BadRequestException('Instagram did not return a container creation ID.');
     }
+    return createData.id;
+  }
 
-    return this.publishMediaContainer(input.providerId, accessToken, creationId, isVideo);
+  async publish(input: PublishExecutionInput): Promise<PublishExecutionOutput> {
+    const urlMedia = input.mediaUrls.map((u) => u.trim()).filter((u) => /^https?:\/\//i.test(u));
+    const driveFileIds = input.driveFileIds.filter((id) => Boolean(id?.trim()));
+
+    if (urlMedia.length === 0 && driveFileIds.length === 0) {
+      throw new BadRequestException(
+        'Instagram requires an image or video (attach via Media URL or Google Drive).',
+      );
+    }
+
+    const resolvedItems: Array<{ url: string; isVideo: boolean }> = [];
+
+    if (driveFileIds.length > 0) {
+      const publicBaseUrl = this.resolvePublicBaseUrl();
+      const isPublicHttps =
+        /^https:\/\//i.test(publicBaseUrl) && !/localhost|127\.0\.0\.1/i.test(publicBaseUrl);
+
+      if (!isPublicHttps) {
+        throw new BadRequestException(
+          'Instagram Graph API requires a public HTTPS media URL (mediaUrl) or API_PUBLIC_URL configured for Google Drive media.',
+        );
+      }
+
+      const base = publicBaseUrl.replace(/\/+$/, '');
+      for (const fileId of driveFileIds) {
+        const metadata = await this.driveService.getAuthorizedFileMetadata(input.userId, fileId);
+        const signedToken = this.signProxyToken(input.userId, fileId);
+        resolvedItems.push({
+          url: `${base}/api/posts/media-proxy/${signedToken}`,
+          isVideo: metadata.category === 'video',
+        });
+      }
+    }
+
+    for (const url of urlMedia) {
+      resolvedItems.push({
+        url,
+        isVideo: /\.(mp4|mov|webm|m4v)(\?|$)/i.test(url),
+      });
+    }
+
+    if (resolvedItems.length > 10) {
+      throw new BadRequestException('Instagram carousels support at most 10 media items.');
+    }
+
+    const { accessToken } = await this.socialService.getDecryptedTokens(input.accountId);
+
+    // Single image or single video/Reel
+    if (resolvedItems.length === 1) {
+      const single = resolvedItems[0];
+      const containerParams = new URLSearchParams({
+        access_token: accessToken,
+        caption: input.formattedText,
+        ...(single.isVideo
+          ? { media_type: 'REELS', video_url: single.url }
+          : { image_url: single.url }),
+      });
+
+      const creationId = await this.createMediaContainer(input.providerId, containerParams);
+      return this.publishMediaContainer(input.providerId, accessToken, creationId, single.isVideo);
+    }
+
+    // Multiple media items -> Instagram Carousel
+    const childContainerIds: string[] = [];
+    for (const item of resolvedItems) {
+      const childParams = new URLSearchParams({
+        access_token: accessToken,
+        is_carousel_item: 'true',
+        ...(item.isVideo ? { media_type: 'VIDEO', video_url: item.url } : { image_url: item.url }),
+      });
+      const childId = await this.createMediaContainer(input.providerId, childParams);
+      if (item.isVideo) {
+        await this.waitForContainerReady(childId, accessToken);
+      }
+      childContainerIds.push(childId);
+    }
+
+    const carouselParams = new URLSearchParams({
+      access_token: accessToken,
+      media_type: 'CAROUSEL',
+      children: childContainerIds.join(','),
+      caption: input.formattedText,
+    });
+    const carouselId = await this.createMediaContainer(input.providerId, carouselParams);
+    return this.publishMediaContainer(input.providerId, accessToken, carouselId, true);
   }
 }

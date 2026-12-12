@@ -193,3 +193,110 @@
 .aayeshol-quill-wrapper .ql-snow .ql-picker {
   color: var(--muted-foreground);
 }
+
+@keyframes aayeshol-svg-draw {
+  from {
+    stroke-dashoffset: var(--svg-len, 160);
+    opacity: 0.2;
+  }
+  to {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+
+@keyframes aayeshol-sonar-ring {
+  0% {
+    transform: scale(0.75);
+    opacity: 0.55;
+  }
+  100% {
+    transform: scale(1.65);
+    opacity: 0;
+  }
+}
+
+@keyframes aayeshol-orbit-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes aayeshol-circle-scale {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.07);
+  }
+}
+
+@keyframes aayeshol-icon-wave {
+  0%,
+  100% {
+    filter: drop-shadow(0 0 6px rgba(96, 165, 250, 0.35));
+    transform: translateY(0px);
+  }
+  50% {
+    filter: drop-shadow(0 0 12px rgba(52, 211, 153, 0.55));
+    transform: translateY(-1.5px);
+  }
+}
+
+@keyframes aayeshol-beam-sweep {
+  0% {
+    transform: translateX(-120%);
+    opacity: 0;
+  }
+  30% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translateX(220%);
+    opacity: 0;
+  }
+}
+
+@keyframes aayeshol-progress-drain {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(0);
+  }
+}
+
+.aayeshol-svg-draw {
+  stroke-dasharray: var(--svg-len, 160);
+  stroke-dashoffset: var(--svg-len, 160);
+  animation: aayeshol-svg-draw 0.65s cubic-bezier(0.16, 1, 0.3, 1) var(--svg-delay, 0ms) forwards;
+}
+
+.aayeshol-sonar-ring {
+  animation: aayeshol-sonar-ring 1.8s cubic-bezier(0.16, 1, 0.3, 1) var(--ring-delay, 0ms) infinite;
+}
+
+.aayeshol-orbit-spin {
+  animation: aayeshol-orbit-spin 2.2s linear infinite;
+}
+
+.aayeshol-circle-scale {
+  animation: aayeshol-circle-scale 2.2s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+.aayeshol-icon-wave {
+  animation: aayeshol-icon-wave 2.4s ease-in-out infinite;
+}
+
+.aayeshol-beam-sweep {
+  animation: aayeshol-beam-sweep 1.4s cubic-bezier(0.16, 1, 0.3, 1) 0.1s forwards;
+}
+
+.aayeshol-progress-drain {
+  transform-origin: left center;
+  animation: aayeshol-progress-drain 3.2s linear forwards;
+}

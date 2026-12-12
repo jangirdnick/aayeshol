@@ -67,7 +67,7 @@ export function ToneDnaCard({
         <CardHeader className="border-b border-border/60 pb-3.5">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
-              <div className="flex size-8 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">
+              <div className="flex size-8 items-center justify-center rounded-lg bg-background text-foreground border border-border">
                 <Wand2 className="size-4" />
               </div>
               <div className="flex flex-col gap-0.5">
@@ -84,7 +84,7 @@ export function ToneDnaCard({
               {activeToneSignalsCount > 0 && (
                 <Badge
                   variant="outline"
-                  className="rounded-full text-[11px] border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
+                  className="rounded-full text-[11px] border-border bg-background text-foreground"
                 >
                   {activeToneSignalsCount} {activeToneSignalsCount === 1 ? 'Signal' : 'Signals'}
                 </Badge>
@@ -103,7 +103,7 @@ export function ToneDnaCard({
                     size="sm"
                     variant={toneTab === tab.id ? 'default' : 'ghost'}
                     onClick={() => setToneTab(tab.id)}
-                    className="h-6 px-2.5 text-[11px] rounded-md cursor-pointer"
+                    className="h-6 px-2.5 text-[11px] rounded-md cursor-pointer transition-transform active:scale-95"
                   >
                     {tab.label}
                   </Button>
