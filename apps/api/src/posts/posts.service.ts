@@ -1,8 +1,20 @@
 import { randomUUID } from 'node:crypto';
 import { InjectQueue } from '@nestjs/bullmq';
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
 import type {
   AITargetPlatform,
+  CalendarDayPostsResponse,
+  CalendarDaySummary,
+  CalendarOverviewResponse,
+  CalendarStatusCounts,
+  PlatformCalendarStats,
+  PostThreadDetailResponse,
   PublishItemResult,
   PublishPostItemPayload,
   PublishPostsResponse,
@@ -21,6 +33,11 @@ import {
   type ScheduledPostJobData,
 } from './posts.constants.js';
 import type { PublishPostsDto } from './dto/publish.dto.js';
+import type {
+  CalendarDayQueryDto,
+  CalendarOverviewQueryDto,
+  UpdatePostDto,
+} from './dto/calendar.dto.js';
 import { InstagramPublisherService } from './publishers/instagram.publisher.js';
 import { LinkedInPublisherService } from './publishers/linkedin.publisher.js';
 import type { SocialPlatformPublisher } from './publishers/publisher.interface.js';
@@ -37,6 +54,7 @@ interface ConnectedAccountRef {
 @Injectable()
 export class PostsService {
   private readonly logger = new Logger(PostsService.name);
+  private readonly inFlightItemKeys = new Set<string>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -219,10 +237,117 @@ export class PostsService {
     }
   }
 
+  private async persistOrClaimPostRecord(params: {
+    userId: string;
+    accountId: string;
+    platform: Platform;
+    item: PublishPostItemPayload;
+    title: string | null;
+    formattedText: string;
+    mediaUrls: string[];
+    driveFileIds: string[];
+    scheduledDate: Date | null;
+    isScheduled: boolean;
+    now: number;
+    threadGroupId: string;
+    threadOrder: number;
+  }): Promise<SocialPost> {
+    const {
+      userId,
+      accountId,
+      platform,
+      item,
+      title,
+      formattedText,
+      mediaUrls,
+      driveFileIds,
+      scheduledDate,
+      isScheduled,
+      now,
+      threadGroupId,
+      threadOrder,
+    } = params;
+
+    const targetStatus = isScheduled ? PostStatus.SCHEDULED : PostStatus.PUBLISHING;
+    const publishAt = scheduledDate ?? new Date(now);
+    const candidateId = item.id?.trim();
+
+    return this.prisma.$transaction(async (tx) => {
+      if (candidateId) {
+        const existing = await tx.socialPost.findFirst({
+          where: { id: candidateId, userId },
+          select: { id: true, status: true, threadGroupId: true },
+        });
+
+        if (existing) {
+          if (existing.status === PostStatus.PUBLISHED) {
+            throw new ConflictException('This post has already been published.');
+          }
+          if (existing.status === PostStatus.PUBLISHING) {
+            throw new ConflictException('This post is currently being published. Please wait.');
+          }
+
+          const claimed = await tx.socialPost.updateMany({
+            where: {
+              id: existing.id,
+              userId,
+              status: { in: [PostStatus.FAILED, PostStatus.DRAFT, PostStatus.SCHEDULED] },
+            },
+            data: {
+              accountId,
+              platform,
+              status: targetStatus,
+              title,
+              content: formattedText,
+              mediaUrls,
+              driveFileIds,
+              publishAt,
+              threadGroupId: existing.threadGroupId ?? threadGroupId,
+              threadOrder,
+              failedReason: null,
+              externalPostId: null,
+              externalUrl: null,
+            },
+          });
+
+          if (claimed.count === 0) {
+            throw new ConflictException('This post is currently being published. Please wait.');
+          }
+
+          const updated = await tx.socialPost.findFirst({
+            where: { id: existing.id, userId },
+          });
+          if (!updated) {
+            throw new NotFoundException(`SocialPost ${existing.id} not found.`);
+          }
+          return updated;
+        }
+      }
+
+      return tx.socialPost.create({
+        data: {
+          userId,
+          accountId,
+          platform,
+          status: targetStatus,
+          title,
+          content: formattedText,
+          mediaUrls,
+          driveFileIds,
+          publishAt,
+          threadGroupId,
+          threadOrder,
+        },
+      });
+    });
+  }
+
   /**
    * Unified entry point for both Live and Scheduled publishing.
    * - No `scheduledAt` (or <= now + 15s): executes Live immediately, preserving rich text & thread chaining.
    * - Future `scheduledAt`: persists SocialPost as SCHEDULED and enqueues a delayed BullMQ job.
+   * - Retries (`item.id` matching an existing FAILED/DRAFT/SCHEDULED SocialPost): atomically reuses & updates
+   *   the existing DB record instead of creating duplicate failed-post rows.
    */
   async publishOrSchedule(userId: string, dto: PublishPostsDto): Promise<PublishPostsResponse> {
     const activeEntries: Array<{
@@ -275,74 +400,112 @@ export class PostsService {
           scheduledDate && scheduledDate.getTime() > now + IMMEDIATE_PUBLISH_THRESHOLD_MS,
         );
 
-        const created = await this.prisma.socialPost.create({
-          data: {
+        const candidateKey = item.id?.trim() ? `${userId}:${item.id.trim()}` : null;
+        if (candidateKey) {
+          if (this.inFlightItemKeys.has(candidateKey)) {
+            failedCount += 1;
+            results.push({
+              postId: item.id!.trim(),
+              platform: entry.platform,
+              mode: isScheduled ? 'SCHEDULED' : 'LIVE',
+              status: 'FAILED',
+              error: 'This post is already being published. Please wait.',
+            });
+            continue;
+          }
+          this.inFlightItemKeys.add(candidateKey);
+        }
+
+        try {
+          const postRecord = await this.persistOrClaimPostRecord({
             userId,
             accountId: account.id,
             platform: prismaPlatform,
-            status: isScheduled ? PostStatus.SCHEDULED : PostStatus.PUBLISHING,
+            item,
             title: item.title?.trim() || dto.title?.trim() || null,
-            content: formattedText,
+            formattedText,
             mediaUrls,
             driveFileIds,
-            publishAt: scheduledDate ?? new Date(now),
+            scheduledDate,
+            isScheduled,
+            now,
             threadGroupId,
             threadOrder: idx,
-          },
-        });
-
-        if (isScheduled && scheduledDate) {
-          const delayMs = Math.max(0, scheduledDate.getTime() - Date.now());
-          await this.publishQueue.add(
-            SOCIAL_PUBLISH_JOB_NAME,
-            { postId: created.id, userId },
-            {
-              jobId: `social-post-${created.id}`,
-              delay: delayMs,
-              attempts: 3,
-              backoff: { type: 'exponential', delay: 30_000 },
-              removeOnComplete: 100,
-              removeOnFail: 200,
-            },
-          );
-
-          scheduledCount += 1;
-          results.push({
-            postId: created.id,
-            platform: entry.platform,
-            mode: 'SCHEDULED',
-            status: 'SCHEDULED',
-            scheduledAt: scheduledDate.toISOString(),
           });
-        } else {
-          try {
-            const output = await this.executePostPublication(
-              created.id,
-              userId,
-              entry.platform === 'twitter' ? previousTweetId : undefined,
-            );
-            if (entry.platform === 'twitter') {
-              previousTweetId = output.externalPostId;
+
+          if (isScheduled && scheduledDate) {
+            const jobId = `social-post-${postRecord.id}`;
+            const oldJob = await this.publishQueue.getJob(jobId);
+            if (oldJob) {
+              await oldJob.remove();
             }
-            liveCount += 1;
+
+            const delayMs = Math.max(0, scheduledDate.getTime() - Date.now());
+            await this.publishQueue.add(
+              SOCIAL_PUBLISH_JOB_NAME,
+              { postId: postRecord.id, userId },
+              {
+                jobId,
+                delay: delayMs,
+                attempts: 3,
+                backoff: { type: 'exponential', delay: 30_000 },
+                removeOnComplete: 100,
+                removeOnFail: 200,
+              },
+            );
+
+            scheduledCount += 1;
             results.push({
-              postId: created.id,
+              postId: postRecord.id,
               platform: entry.platform,
-              mode: 'LIVE',
-              status: 'PUBLISHED',
-              externalPostId: output.externalPostId,
-              externalUrl: output.externalUrl,
+              mode: 'SCHEDULED',
+              status: 'SCHEDULED',
+              scheduledAt: scheduledDate.toISOString(),
             });
-          } catch (error: unknown) {
-            failedCount += 1;
-            const errMsg = error instanceof Error ? error.message : String(error);
-            results.push({
-              postId: created.id,
-              platform: entry.platform,
-              mode: 'LIVE',
-              status: 'FAILED',
-              error: errMsg,
-            });
+          } else {
+            try {
+              const output = await this.executePostPublication(
+                postRecord.id,
+                userId,
+                entry.platform === 'twitter' ? previousTweetId : undefined,
+              );
+              if (entry.platform === 'twitter') {
+                previousTweetId = output.externalPostId;
+              }
+              liveCount += 1;
+              results.push({
+                postId: postRecord.id,
+                platform: entry.platform,
+                mode: 'LIVE',
+                status: 'PUBLISHED',
+                externalPostId: output.externalPostId,
+                externalUrl: output.externalUrl,
+              });
+            } catch (error: unknown) {
+              failedCount += 1;
+              const errMsg = error instanceof Error ? error.message : String(error);
+              results.push({
+                postId: postRecord.id,
+                platform: entry.platform,
+                mode: 'LIVE',
+                status: 'FAILED',
+                error: errMsg,
+              });
+            }
+          }
+        } catch (error: unknown) {
+          failedCount += 1;
+          const errMsg = error instanceof Error ? error.message : String(error);
+          results.push({
+            postId: item.id?.trim() || '',
+            platform: entry.platform,
+            mode: isScheduled ? 'SCHEDULED' : 'LIVE',
+            status: 'FAILED',
+            error: errMsg,
+          });
+        } finally {
+          if (candidateKey) {
+            this.inFlightItemKeys.delete(candidateKey);
           }
         }
       }
@@ -373,10 +536,321 @@ export class PostsService {
     return rows.map((row) => this.toSummary(row));
   }
 
+  private resolveSafeTimezone(rawTimezone?: string): string {
+    const candidate = rawTimezone?.trim() || 'Asia/Kolkata';
+    try {
+      Intl.DateTimeFormat('en-CA', { timeZone: candidate });
+      return candidate;
+    } catch {
+      return 'UTC';
+    }
+  }
+
+  private formatDateInTimezone(date: Date, timeZone: string): string {
+    // en-CA produces YYYY-MM-DD deterministically
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone,
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(date);
+  }
+
+  private createEmptyStatusCounts(): CalendarStatusCounts {
+    return {
+      DRAFT: 0,
+      SCHEDULED: 0,
+      PUBLISHING: 0,
+      PUBLISHED: 0,
+      FAILED: 0,
+      total: 0,
+    };
+  }
+
+  private createEmptyPlatformStats(): PlatformCalendarStats {
+    return {
+      twitter: this.createEmptyStatusCounts(),
+      linkedin: this.createEmptyStatusCounts(),
+      instagram: this.createEmptyStatusCounts(),
+      youtube: this.createEmptyStatusCounts(),
+    };
+  }
+
+  private incrementStatusCount(counts: CalendarStatusCounts, status: PostStatus): void {
+    if (status === PostStatus.DRAFT) counts.DRAFT += 1;
+    else if (status === PostStatus.SCHEDULED) counts.SCHEDULED += 1;
+    else if (status === PostStatus.PUBLISHING) counts.PUBLISHING += 1;
+    else if (status === PostStatus.PUBLISHED) counts.PUBLISHED += 1;
+    else if (status === PostStatus.FAILED) counts.FAILED += 1;
+    counts.total += 1;
+  }
+
+  /**
+   * Returns data-driven calendar month bounds and per-day status bookmark counts.
+   * Past months with zero posts are never fabricated or included in `months`.
+   */
+  async getCalendarOverview(
+    userId: string,
+    query: CalendarOverviewQueryDto,
+  ): Promise<CalendarOverviewResponse> {
+    const tz = this.resolveSafeTimezone(query.timezone);
+    const rows = await this.prisma.socialPost.findMany({
+      where: { userId },
+      select: {
+        id: true,
+        platform: true,
+        status: true,
+        publishAt: true,
+        createdAt: true,
+      },
+      orderBy: [{ publishAt: 'asc' }, { createdAt: 'asc' }],
+    });
+
+    const platformStatsAllTime = this.createEmptyPlatformStats();
+    const platformStatsMonth = this.createEmptyPlatformStats();
+
+    if (rows.length === 0) {
+      const currentMonth = this.formatDateInTimezone(new Date(), tz).slice(0, 7);
+      return {
+        months: [],
+        activeMonth: currentMonth,
+        earliestDate: null,
+        latestDate: null,
+        days: [],
+        totals: this.createEmptyStatusCounts(),
+        platformStatsAllTime,
+        platformStatsMonth,
+      };
+    }
+
+    const monthSet = new Set<string>();
+    const perDateMap = new Map<string, CalendarStatusCounts>();
+    const rowDates: Array<{
+      dateStr: string;
+      status: PostStatus;
+      aiPlatform: AITargetPlatform | undefined;
+    }> = [];
+
+    let earliestDate: string | null = null;
+    let latestDate: string | null = null;
+
+    for (const row of rows) {
+      const effectiveDate = row.publishAt ?? row.createdAt;
+      const dateStr = this.formatDateInTimezone(effectiveDate, tz);
+      const monthStr = dateStr.slice(0, 7);
+      const aiPlatform = PRISMA_TO_AI_PLATFORM[row.platform];
+
+      monthSet.add(monthStr);
+      rowDates.push({ dateStr, status: row.status, aiPlatform });
+
+      if (aiPlatform) {
+        this.incrementStatusCount(platformStatsAllTime[aiPlatform], row.status);
+      }
+
+      if (!earliestDate || dateStr < earliestDate) earliestDate = dateStr;
+      if (!latestDate || dateStr > latestDate) latestDate = dateStr;
+    }
+
+    const months = Array.from(monthSet).sort();
+    const currentMonth = this.formatDateInTimezone(new Date(), tz).slice(0, 7);
+    const defaultActive = months.includes(currentMonth) ? currentMonth : months[months.length - 1];
+    const activeMonth = query.month && months.includes(query.month) ? query.month : defaultActive;
+
+    const totals = this.createEmptyStatusCounts();
+    for (const entry of rowDates) {
+      if (!entry.dateStr.startsWith(activeMonth)) continue;
+      let dayCounts = perDateMap.get(entry.dateStr);
+      if (!dayCounts) {
+        dayCounts = this.createEmptyStatusCounts();
+        perDateMap.set(entry.dateStr, dayCounts);
+      }
+      this.incrementStatusCount(dayCounts, entry.status);
+      this.incrementStatusCount(totals, entry.status);
+      if (entry.aiPlatform) {
+        this.incrementStatusCount(platformStatsMonth[entry.aiPlatform], entry.status);
+      }
+    }
+
+    const days: CalendarDaySummary[] = Array.from(perDateMap.entries())
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([date, counts]) => ({ date, counts }));
+
+    return {
+      months,
+      activeMonth,
+      earliestDate,
+      latestDate,
+      days,
+      totals,
+      platformStatsAllTime,
+      platformStatsMonth,
+    };
+  }
+
+  /**
+   * Returns paginated posts for a specific YYYY-MM-DD calendar date in the user's timezone,
+   * powering infinite scroll inside the calendar date popup.
+   */
+  async getCalendarDayPosts(
+    userId: string,
+    query: CalendarDayQueryDto,
+  ): Promise<CalendarDayPostsResponse> {
+    const tz = this.resolveSafeTimezone(query.timezone);
+    const limit = query.limit ?? 15;
+    const offset = query.cursor ? Math.max(0, Number.parseInt(query.cursor, 10) || 0) : 0;
+
+    // Wide +/- 36h UTC pre-filter captures all timezone offsets cleanly while keeping DB scan small
+    const dayUtcAnchor = new Date(`${query.date}T00:00:00.000Z`).getTime();
+    const windowStart = new Date(dayUtcAnchor - 36 * 60 * 60 * 1000);
+    const windowEnd = new Date(dayUtcAnchor + 60 * 60 * 60 * 1000);
+
+    const candidates = await this.prisma.socialPost.findMany({
+      where: {
+        userId,
+        ...(query.status ? { status: query.status } : {}),
+        ...(query.platform ? { platform: AI_PLATFORM_TO_PRISMA[query.platform] } : {}),
+        OR: [
+          { publishAt: { gte: windowStart, lte: windowEnd } },
+          { publishAt: null, createdAt: { gte: windowStart, lte: windowEnd } },
+        ],
+      },
+      orderBy: [{ publishAt: 'asc' }, { createdAt: 'desc' }, { threadOrder: 'asc' }, { id: 'asc' }],
+    });
+
+    const normalizedSearch = query.search?.trim().toLowerCase() ?? '';
+    const matching = candidates.filter((row) => {
+      const effectiveDate = row.publishAt ?? row.createdAt;
+      if (this.formatDateInTimezone(effectiveDate, tz) !== query.date) return false;
+      if (!normalizedSearch) return true;
+      const haystack = `${row.title ?? ''} ${row.content}`.toLowerCase();
+      return haystack.includes(normalizedSearch);
+    });
+
+    const sortDir = query.sort === 'desc' ? -1 : 1;
+    matching.sort((a, b) => {
+      const timeA = (a.publishAt ?? a.createdAt).getTime();
+      const timeB = (b.publishAt ?? b.createdAt).getTime();
+      if (timeA !== timeB) return (timeA - timeB) * sortDir;
+      if (a.threadOrder !== b.threadOrder) return a.threadOrder - b.threadOrder;
+      return a.id.localeCompare(b.id);
+    });
+
+    const slice = matching.slice(offset, offset + limit);
+    const nextOffset = offset + slice.length;
+    const hasMore = nextOffset < matching.length;
+
+    return {
+      date: query.date,
+      items: slice.map((row) => this.toSummary(row)),
+      nextCursor: hasMore ? String(nextOffset) : null,
+      hasMore,
+      totalCount: matching.length,
+    };
+  }
+
+  /**
+   * Fetches a single SocialPost plus all sibling thread posts sharing the same threadGroupId.
+   */
+  async getPostThreadDetail(userId: string, postId: string): Promise<PostThreadDetailResponse> {
+    const post = await this.prisma.socialPost.findFirst({
+      where: { id: postId, userId },
+    });
+
+    if (!post) {
+      throw new NotFoundException('Post not found.');
+    }
+
+    const threadRows = post.threadGroupId
+      ? await this.prisma.socialPost.findMany({
+          where: { userId, threadGroupId: post.threadGroupId },
+          orderBy: [{ threadOrder: 'asc' }, { createdAt: 'asc' }],
+        })
+      : [post];
+
+    return {
+      post: this.toSummary(post),
+      threadPosts: threadRows.map((row) => this.toSummary(row)),
+    };
+  }
+
+  /**
+   * Updates an editable (DRAFT, SCHEDULED, or FAILED) SocialPost and synchronizes its BullMQ job.
+   */
+  async updatePost(userId: string, postId: string, dto: UpdatePostDto): Promise<SocialPostSummary> {
+    const existing = await this.prisma.socialPost.findFirst({
+      where: { id: postId, userId },
+    });
+
+    if (!existing) {
+      throw new NotFoundException('Post not found.');
+    }
+
+    if (existing.status === PostStatus.PUBLISHED || existing.status === PostStatus.PUBLISHING) {
+      throw new BadRequestException(
+        'Published posts cannot be edited in place. Load it in AI Studio to create a new post.',
+      );
+    }
+
+    const nextScheduledAt =
+      dto.scheduledAt !== undefined ? this.parseScheduledDate(dto.scheduledAt) : existing.publishAt;
+
+    let nextStatus = existing.status;
+    if (dto.scheduledAt !== undefined) {
+      if (
+        nextScheduledAt &&
+        nextScheduledAt.getTime() > Date.now() + IMMEDIATE_PUBLISH_THRESHOLD_MS
+      ) {
+        nextStatus = PostStatus.SCHEDULED;
+      } else if (!nextScheduledAt) {
+        nextStatus = PostStatus.DRAFT;
+      }
+    }
+
+    const updated = await this.prisma.socialPost.update({
+      where: { id: postId },
+      data: {
+        ...(dto.title !== undefined ? { title: dto.title.trim() || null } : {}),
+        ...(dto.content !== undefined ? { content: dto.content } : {}),
+        ...(dto.mediaUrl !== undefined
+          ? { mediaUrls: dto.mediaUrl.trim() ? [dto.mediaUrl.trim()] : [] }
+          : {}),
+        ...(dto.driveFileIds !== undefined ? { driveFileIds: dto.driveFileIds } : {}),
+        ...(dto.scheduledAt !== undefined ? { publishAt: nextScheduledAt } : {}),
+        status: nextStatus,
+        failedReason: null,
+      },
+    });
+
+    // Synchronize BullMQ delayed job when schedule or status changes
+    const existingJob = await this.publishQueue.getJob(`social-post-${postId}`);
+    if (existingJob) {
+      await existingJob.remove();
+    }
+
+    if (nextStatus === PostStatus.SCHEDULED && nextScheduledAt) {
+      const delayMs = Math.max(0, nextScheduledAt.getTime() - Date.now());
+      await this.publishQueue.add(
+        SOCIAL_PUBLISH_JOB_NAME,
+        { postId: updated.id, userId },
+        {
+          jobId: `social-post-${updated.id}`,
+          delay: delayMs,
+          attempts: 3,
+          backoff: { type: 'exponential', delay: 30_000 },
+          removeOnComplete: 100,
+          removeOnFail: 200,
+        },
+      );
+    }
+
+    this.logger.log(`User ${userId} updated post ${postId} (status=${nextStatus})`);
+    return this.toSummary(updated);
+  }
+
   async cancelScheduledPost(
     userId: string,
     postId: string,
-  ): Promise<{ id: string; cancelled: true }> {
+  ): Promise<{ id: string; deleted: true; cancelled: boolean }> {
     const existing = await this.prisma.socialPost.findFirst({
       where: { id: postId, userId },
       select: { id: true, status: true },
@@ -386,8 +860,8 @@ export class PostsService {
       throw new NotFoundException('Post not found.');
     }
 
-    if (existing.status !== PostStatus.SCHEDULED) {
-      throw new BadRequestException('Only scheduled posts can be cancelled.');
+    if (existing.status === PostStatus.PUBLISHING) {
+      throw new BadRequestException('Cannot delete a post while it is currently publishing.');
     }
 
     const job = await this.publishQueue.getJob(`social-post-${postId}`);
@@ -396,8 +870,12 @@ export class PostsService {
     }
 
     await this.prisma.socialPost.delete({ where: { id: postId } });
-    this.logger.log(`User ${userId} cancelled scheduled post ${postId}`);
+    this.logger.log(`User ${userId} deleted post ${postId} (previous status: ${existing.status})`);
 
-    return { id: postId, cancelled: true };
+    return {
+      id: postId,
+      deleted: true,
+      cancelled: existing.status === PostStatus.SCHEDULED,
+    };
   }
 }

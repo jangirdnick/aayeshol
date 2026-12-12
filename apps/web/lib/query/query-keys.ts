@@ -57,6 +57,31 @@ export const queryKeys = {
       [...queryKeys.analytics.all, 'overview', timeRange ?? '30d'] as const,
   },
 
+  /** Publishing Calendar & single-post thread hydration */
+  calendar: {
+    all: ['calendar'] as const,
+    overview: (month?: string, timezone?: string) =>
+      [...queryKeys.calendar.all, 'overview', month ?? 'latest', timezone ?? 'default'] as const,
+    day: (
+      date: string,
+      timezone?: string,
+      status?: string,
+      platform?: string,
+      sort?: string,
+      search?: string,
+    ) =>
+      [
+        ...queryKeys.calendar.all,
+        'day',
+        date,
+        timezone ?? 'default',
+        status ?? 'ALL',
+        platform ?? 'ALL',
+        sort ?? 'asc',
+        search ?? '',
+      ] as const,
+  },
+
   /** Saved AI Studio post drafts */
   drafts: {
     all: ['drafts'] as const,

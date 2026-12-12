@@ -32,8 +32,11 @@ function DialogBackdrop({
 function DialogContent({
   className,
   children,
+  showCloseButton = true,
   ...props
-}: React.ComponentProps<typeof DialogPrimitive.Popup>) {
+}: React.ComponentProps<typeof DialogPrimitive.Popup> & {
+  showCloseButton?: boolean;
+}) {
   return (
     <DialogPrimitive.Portal>
       <DialogBackdrop />
@@ -48,17 +51,19 @@ function DialogContent({
           {...props}
         >
           {children}
-          <DialogPrimitive.Close
-            render={
-              <button
-                type="button"
-                aria-label="Close dialog"
-                className="absolute right-4 top-4 rounded-full p-1 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
-              />
-            }
-          >
-            <X className="size-4" />
-          </DialogPrimitive.Close>
+          {showCloseButton && (
+            <DialogPrimitive.Close
+              render={
+                <button
+                  type="button"
+                  aria-label="Close dialog"
+                  className="absolute right-4 top-4 rounded-full p-1 text-muted-foreground hover:bg-muted hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer"
+                />
+              }
+            >
+              <X className="size-4" />
+            </DialogPrimitive.Close>
+          )}
         </DialogPrimitive.Popup>
       </div>
     </DialogPrimitive.Portal>

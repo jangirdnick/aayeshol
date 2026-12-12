@@ -9,6 +9,7 @@ import {
   Save,
   Send,
   Square,
+  Trash2,
   Workflow,
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -30,6 +31,7 @@ interface AiStudioHeaderProps {
   timezone: string;
   isGenerating: boolean;
   isPublishing?: boolean;
+  saveLabel?: string;
   apiErrors?: StudioApiError[];
   onDismissApiError?: (id: string) => void;
   onClearApiErrors?: () => void;
@@ -37,6 +39,9 @@ interface AiStudioHeaderProps {
   onPost: () => void;
   onSaveDraft: () => void;
   onReset: () => void;
+  canDeletePost?: boolean;
+  isDeletingPost?: boolean;
+  onDeletePost?: () => void;
 }
 
 export function AiStudioHeader({
@@ -44,6 +49,7 @@ export function AiStudioHeader({
   timezone,
   isGenerating,
   isPublishing = false,
+  saveLabel = 'Save Draft',
   apiErrors = [],
   onDismissApiError,
   onClearApiErrors,
@@ -51,6 +57,9 @@ export function AiStudioHeader({
   onPost,
   onSaveDraft,
   onReset,
+  canDeletePost = false,
+  isDeletingPost = false,
+  onDeletePost,
 }: AiStudioHeaderProps) {
   const [isErrorDialogOpen, setIsErrorDialogOpen] = React.useState(false);
 
@@ -66,8 +75,8 @@ export function AiStudioHeader({
         >
           <span
             className={cn(
-              'size-1.5 rounded-full',
-              isGenerating ? 'bg-amber-500 animate-ping' : 'bg-emerald-500 animate-pulse',
+              'size-1.5 rounded-full transition-colors',
+              isGenerating ? 'bg-amber-500 animate-ping' : 'bg-foreground/60',
             )}
           />
           <span>{isGenerating ? 'Running 3-Priority Pipeline...' : '3-Priority Engine Ready'}</span>
@@ -123,7 +132,7 @@ export function AiStudioHeader({
                   type="button"
                   variant="outline"
                   size="sm"
-                  className="rounded-md h-8 text-xs font-medium border-border/70 gap-1.5 cursor-pointer"
+                  className="rounded-md h-8 text-xs font-medium border-border/70 gap-1.5 cursor-pointer transition-transform active:scale-95"
                 />
               }
             >
@@ -145,7 +154,7 @@ export function AiStudioHeader({
                   className="gap-2 text-xs  focus:bg-green-400/20 cursor-pointer"
                 >
                   <Save className="size-3.5" />
-                  <span>Save Draft</span>
+                  <span>{saveLabel}</span>
                 </DropdownMenuItem>
               </DropdownMenuGroup>
               <DropdownMenuSeparator />
@@ -157,6 +166,16 @@ export function AiStudioHeader({
                   <RotateCcw className="size-3.5" />
                   <span>Reset</span>
                 </DropdownMenuItem>
+                {canDeletePost && onDeletePost && (
+                  <DropdownMenuItem
+                    onClick={onDeletePost}
+                    disabled={isDeletingPost}
+                    className="gap-2 text-xs text-destructive focus:text-destructive focus:bg-destructive/10 cursor-pointer"
+                  >
+                    <Trash2 className="size-3.5" />
+                    <span>{isDeletingPost ? 'Deleting...' : 'Delete Post'}</span>
+                  </DropdownMenuItem>
+                )}
               </DropdownMenuGroup>
             </DropdownMenuContent>
           </DropdownMenu>

@@ -1,3 +1,5 @@
+import { Readable } from 'node:stream';
+import type { ReadableStream as NodeWebReadableStream } from 'node:stream/web';
 import {
   BadRequestException,
   ForbiddenException,
@@ -252,6 +254,75 @@ export class DriveService {
 
     res.setHeader('Content-Type', contentType);
     res.setHeader('Cache-Control', 'private, max-age=300');
+    res.send(Buffer.from(arrayBuffer));
+  }
+
+  /**
+   * Streams the full authorized Google Drive media file (`alt=media`) for external platform ingestion
+   * (e.g., Instagram Graph API fetching via signed media-proxy URL).
+   */
+  async streamFileContent(userId: string, fileId: string, res: Response): Promise<void> {
+    this.assertValidFileId(fileId);
+    const accessToken = await this.getValidGoogleAccessToken(userId);
+
+    const metaRes = await fetch(
+      `${GOOGLE_DRIVE_API_BASE_URL}/files/${encodeURIComponent(fileId)}?fields=id,mimeType,size,trashed&supportsAllDrives=true`,
+      {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        signal: AbortSignal.timeout(10_000),
+      },
+    );
+
+    if (!metaRes.ok) {
+      await this.handleGoogleDriveHttpError(metaRes, 'media stream');
+    }
+
+    const meta = (await metaRes.json()) as GoogleDriveApiFile & { trashed?: boolean };
+    if (meta.trashed) {
+      throw new NotFoundException('Requested Google Drive file was not found.');
+    }
+
+    const category = meta.mimeType ? SUPPORTED_DRIVE_MIME_TYPES[meta.mimeType] : undefined;
+    if (!category) {
+      throw new UnsupportedMediaTypeException(
+        'Media streaming is only supported for authorized image or video types.',
+      );
+    }
+
+    const mediaRes = await fetch(
+      `${GOOGLE_DRIVE_API_BASE_URL}/files/${encodeURIComponent(fileId)}?alt=media&supportsAllDrives=true`,
+      {
+        headers: { Authorization: `Bearer ${accessToken}` },
+        signal: AbortSignal.timeout(60_000),
+      },
+    );
+
+    if (!mediaRes.ok) {
+      await this.handleGoogleDriveHttpError(mediaRes, 'media stream');
+    }
+
+    const contentType =
+      mediaRes.headers.get('content-type') || meta.mimeType || 'application/octet-stream';
+    const contentLength = mediaRes.headers.get('content-length');
+
+    res.setHeader('Content-Type', contentType);
+    if (contentLength) {
+      res.setHeader('Content-Length', contentLength);
+    }
+    res.setHeader('Cache-Control', 'private, no-store');
+
+    if (mediaRes.body) {
+      const nodeStream = Readable.fromWeb(mediaRes.body as unknown as NodeWebReadableStream);
+      await new Promise<void>((resolve, reject) => {
+        nodeStream.on('error', reject);
+        res.on('close', resolve);
+        res.on('finish', resolve);
+        nodeStream.pipe(res);
+      });
+      return;
+    }
+
+    const arrayBuffer = await mediaRes.arrayBuffer();
     res.send(Buffer.from(arrayBuffer));
   }
 

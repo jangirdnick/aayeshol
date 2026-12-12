@@ -18,10 +18,12 @@ describe('PostsService (Live + BullMQ Scheduled Publishing)', () => {
       create: ReturnType<typeof vi.fn>;
       findFirst: ReturnType<typeof vi.fn>;
       update: ReturnType<typeof vi.fn>;
+      updateMany: ReturnType<typeof vi.fn>;
       findMany: ReturnType<typeof vi.fn>;
       delete: ReturnType<typeof vi.fn>;
     };
     user: { findUnique: ReturnType<typeof vi.fn> };
+    $transaction: ReturnType<typeof vi.fn>;
   };
   let mailService: { sendEmail: ReturnType<typeof vi.fn> };
   let xPublisher: { publish: ReturnType<typeof vi.fn> };
@@ -40,10 +42,12 @@ describe('PostsService (Live + BullMQ Scheduled Publishing)', () => {
         create: vi.fn(),
         findFirst: vi.fn(),
         update: vi.fn(),
+        updateMany: vi.fn().mockResolvedValue({ count: 1 }),
         findMany: vi.fn(),
         delete: vi.fn(),
       },
       user: { findUnique: vi.fn().mockResolvedValue(null) },
+      $transaction: vi.fn(async (cb: (tx: unknown) => Promise<unknown>) => cb(prisma)),
     };
     mailService = { sendEmail: vi.fn().mockResolvedValue(undefined) };
     xPublisher = { publish: vi.fn() };
@@ -159,5 +163,196 @@ describe('PostsService (Live + BullMQ Scheduled Publishing)', () => {
       expect.objectContaining({ jobId: 'social-post-sp-li-1' }),
     );
     expect(linkedInPublisher.publish).not.toHaveBeenCalled();
+  });
+
+  it('reuses existing SocialPost record on repeated failed retries instead of creating duplicates', async () => {
+    prisma.socialAccount.findMany.mockResolvedValue([
+      { id: 'acc-ig', provider: 'INSTAGRAM', providerId: 'ig-1' },
+    ]);
+
+    // Attempt 1: brand-new post (client UUID not in DB) -> creates sp-ig-1
+    prisma.socialPost.findFirst
+      .mockResolvedValueOnce(null) // persistOrClaimPostRecord check
+      .mockResolvedValueOnce({
+        id: 'sp-ig-1',
+        userId: 'user-1',
+        platform: 'INSTAGRAM',
+        content: 'My caption',
+        title: null,
+        mediaUrls: ['https://cdn.example.com/v.mp4'],
+        driveFileIds: [],
+        publishAt: new Date(),
+        account: { id: 'acc-ig', provider: 'INSTAGRAM', providerId: 'ig-1' },
+      });
+    prisma.socialPost.create.mockResolvedValueOnce({ id: 'sp-ig-1', platform: 'INSTAGRAM' });
+    instagramPublisher.publish.mockRejectedValueOnce(new Error('Media ID is not available'));
+
+    const attempt1 = await service.publishOrSchedule('user-1', {
+      platforms: ['instagram'],
+      posts: {
+        instagram: [
+          { id: 'client-uuid-1', content: 'My caption', mediaUrl: 'https://cdn.example.com/v.mp4' },
+        ],
+      },
+    });
+    expect(attempt1.failedCount).toBe(1);
+    expect(attempt1.results[0]?.postId).toBe('sp-ig-1');
+    expect(prisma.socialPost.create).toHaveBeenCalledTimes(1);
+
+    // Attempt 2 & 3 (retries with persisted postId 'sp-ig-1'): updates existing row, no new create()
+    for (const shouldSucceed of [false, true]) {
+      prisma.socialPost.findFirst
+        .mockResolvedValueOnce({ id: 'sp-ig-1', status: 'FAILED', threadGroupId: 'tg-1' })
+        .mockResolvedValueOnce({
+          id: 'sp-ig-1',
+          userId: 'user-1',
+          platform: 'INSTAGRAM',
+          status: 'PUBLISHING',
+        })
+        .mockResolvedValueOnce({
+          id: 'sp-ig-1',
+          userId: 'user-1',
+          platform: 'INSTAGRAM',
+          content: 'My caption',
+          title: null,
+          mediaUrls: ['https://cdn.example.com/v.mp4'],
+          driveFileIds: [],
+          publishAt: new Date(),
+          account: { id: 'acc-ig', provider: 'INSTAGRAM', providerId: 'ig-1' },
+        });
+      prisma.socialPost.updateMany.mockResolvedValueOnce({ count: 1 });
+
+      if (shouldSucceed) {
+        instagramPublisher.publish.mockResolvedValueOnce({ externalPostId: 'ig-live-99' });
+      } else {
+        instagramPublisher.publish.mockRejectedValueOnce(new Error('Still failing'));
+      }
+
+      const retryRes = await service.publishOrSchedule('user-1', {
+        platforms: ['instagram'],
+        posts: {
+          instagram: [
+            { id: 'sp-ig-1', content: 'My caption', mediaUrl: 'https://cdn.example.com/v.mp4' },
+          ],
+        },
+      });
+
+      expect(retryRes.results[0]?.postId).toBe('sp-ig-1');
+      expect(retryRes.results[0]?.status).toBe(shouldSucceed ? 'PUBLISHED' : 'FAILED');
+    }
+
+    // Total DB inserts across 3 attempts = 1!
+    expect(prisma.socialPost.create).toHaveBeenCalledTimes(1);
+    expect(prisma.socialPost.updateMany).toHaveBeenCalledTimes(2);
+  });
+
+  it('prevents duplicate DB inserts on concurrent requests for the same post', async () => {
+    prisma.socialAccount.findMany.mockResolvedValue([
+      { id: 'acc-ig', provider: 'INSTAGRAM', providerId: 'ig-1' },
+    ]);
+
+    let resolvePublish!: (val: { externalPostId: string }) => void;
+    const slowPublish = new Promise<{ externalPostId: string }>((resolve) => {
+      resolvePublish = resolve;
+    });
+
+    prisma.socialPost.findFirst.mockResolvedValueOnce(null).mockResolvedValueOnce({
+      id: 'sp-ig-conc',
+      userId: 'user-1',
+      platform: 'INSTAGRAM',
+      content: 'Concurrent test',
+      title: null,
+      mediaUrls: ['https://cdn.example.com/img.jpg'],
+      driveFileIds: [],
+      publishAt: new Date(),
+      account: { id: 'acc-ig', provider: 'INSTAGRAM', providerId: 'ig-1' },
+    });
+    prisma.socialPost.create.mockResolvedValueOnce({ id: 'sp-ig-conc', platform: 'INSTAGRAM' });
+    instagramPublisher.publish.mockReturnValueOnce(slowPublish);
+
+    const p1 = service.publishOrSchedule('user-1', {
+      platforms: ['instagram'],
+      posts: {
+        instagram: [
+          {
+            id: 'same-client-uuid',
+            content: 'Concurrent test',
+            mediaUrl: 'https://cdn.example.com/img.jpg',
+          },
+        ],
+      },
+    });
+    const p2 = service.publishOrSchedule('user-1', {
+      platforms: ['instagram'],
+      posts: {
+        instagram: [
+          {
+            id: 'same-client-uuid',
+            content: 'Concurrent test',
+            mediaUrl: 'https://cdn.example.com/img.jpg',
+          },
+        ],
+      },
+    });
+
+    // Wait a microtask tick then resolve the slow publisher
+    await new Promise((r) => setTimeout(r, 10));
+    resolvePublish({ externalPostId: 'ig-ok' });
+
+    const [r1, r2] = await Promise.all([p1, p2]);
+    expect(r1.liveCount).toBe(1);
+    expect(r2.failedCount).toBe(1);
+    expect(r2.results[0]?.error).toContain('already being published');
+    expect(prisma.socialPost.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('creates separate DB records for genuinely new posts even with identical content', async () => {
+    prisma.socialAccount.findMany.mockResolvedValue([
+      { id: 'acc-li', provider: 'LINKEDIN', providerId: 'li-1' },
+    ]);
+
+    prisma.socialPost.findFirst
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        id: 'sp-li-a',
+        userId: 'user-1',
+        platform: 'LINKEDIN',
+        content: 'Same text',
+        title: null,
+        mediaUrls: [],
+        driveFileIds: [],
+        publishAt: new Date(),
+        account: { id: 'acc-li', provider: 'LINKEDIN', providerId: 'li-1' },
+      })
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        id: 'sp-li-b',
+        userId: 'user-1',
+        platform: 'LINKEDIN',
+        content: 'Same text',
+        title: null,
+        mediaUrls: [],
+        driveFileIds: [],
+        publishAt: new Date(),
+        account: { id: 'acc-li', provider: 'LINKEDIN', providerId: 'li-1' },
+      });
+
+    prisma.socialPost.create
+      .mockResolvedValueOnce({ id: 'sp-li-a', platform: 'LINKEDIN' })
+      .mockResolvedValueOnce({ id: 'sp-li-b', platform: 'LINKEDIN' });
+    linkedInPublisher.publish.mockResolvedValue({ externalPostId: 'urn:li:share:1' });
+
+    const first = await service.publishOrSchedule('user-1', {
+      platforms: ['linkedin'],
+      posts: { linkedin: [{ id: 'new-uuid-1', content: 'Same text' }] },
+    });
+    const second = await service.publishOrSchedule('user-1', {
+      platforms: ['linkedin'],
+      posts: { linkedin: [{ id: 'new-uuid-2', content: 'Same text' }] },
+    });
+
+    expect(first.results[0]?.postId).toBe('sp-li-a');
+    expect(second.results[0]?.postId).toBe('sp-li-b');
+    expect(prisma.socialPost.create).toHaveBeenCalledTimes(2);
   });
 });

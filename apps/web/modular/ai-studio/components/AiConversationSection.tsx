@@ -1,16 +1,9 @@
 'use client';
 
 import * as React from 'react';
-import { AlertCircle, Bot, Loader2, Send, Sparkles } from 'lucide-react';
+import { AlertCircle, Bot, Loader2, Send } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardFooter,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
+import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { AI_LANGUAGES, type AILanguage } from '../types';
@@ -60,14 +53,11 @@ export function AiConversationSection({
       <CardHeader className="border-b border-border/60 pb-4">
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2.5">
-            <div className="flex size-8 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-500 border border-emerald-500/20">
+            <div className="flex size-8 items-center justify-center rounded-lg bg-background text-foreground border border-border">
               <Bot className="size-4" />
             </div>
             <div className="flex flex-col gap-0.5">
               <CardTitle className="text-sm font-semibold">2. AI Conversation</CardTitle>
-              <CardDescription className="text-xs">
-                Guide the AI strategist with language, directives, and custom prompts.
-              </CardDescription>
             </div>
           </div>
           <Badge
@@ -80,22 +70,6 @@ export function AiConversationSection({
       </CardHeader>
 
       <CardContent className="flex flex-col gap-4 pt-5 flex-1">
-        {/* Assistant Guidance Bubble */}
-        <div className="flex items-start gap-2.5 rounded-lg border border-border/70 bg-muted/30 p-3.5">
-          <div className="flex size-6 shrink-0 items-center justify-center rounded-md bg-primary/15 text-primary mt-0.5">
-            <Sparkles className="size-3.5" />
-          </div>
-          <div className="flex flex-col gap-1 text-xs text-muted-foreground leading-relaxed">
-            <span className="font-medium text-foreground">Aayeshol AI Strategist</span>
-            <p>
-              Tell me how to shape your voice. Priority 1 will extract your{' '}
-              <strong className="text-foreground font-medium">Master Title &amp; Tone DNA</strong>,
-              Priority 2 will draft each platform post in parallel, and Priority 3 will calculate
-              your 24/7 peak schedule.
-            </p>
-          </div>
-        </div>
-
         {/* Output Language Selector */}
         <div className="flex items-center justify-between gap-2 rounded-lg border border-border/70 bg-background/40 px-3 py-2">
           <span className="text-xs font-medium text-foreground">Output Language</span>
@@ -178,7 +152,9 @@ export function AiConversationSection({
           type="button"
           onClick={onGenerate}
           disabled={!canGenerate || isGenerating}
-          className={cn('w-full h-10 text-xs font-semibold gap-2 cursor-pointer')}
+          className={cn(
+            'w-full h-10 text-xs font-semibold gap-2 cursor-pointer transition-transform active:scale-[0.985]',
+          )}
         >
           {isGenerating ? (
             <>

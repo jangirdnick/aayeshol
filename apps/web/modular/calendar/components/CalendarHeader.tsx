@@ -1,0 +1,149 @@
+'use client';
+
+import * as React from 'react';
+import Link from 'next/link';
+import { CalendarDays, ChevronLeft, ChevronRight, Plus, RefreshCw } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { cn } from '@/lib/utils';
+import { STATUS_META, formatMonthLabel } from '../constants/calendar.constants';
+import type { CalendarPostStatus, CalendarStatusCounts } from '../types';
+
+interface CalendarHeaderProps {
+  months: string[];
+  activeMonth: string;
+  onSelectMonth: (month: string) => void;
+  totals: CalendarStatusCounts;
+  isFetching: boolean;
+  onRefresh: () => void;
+}
+
+const ORDERED_STATUSES: CalendarPostStatus[] = [
+  'SCHEDULED',
+  'DRAFT',
+  'PUBLISHED',
+  'PUBLISHING',
+  'FAILED',
+];
+
+export function CalendarHeader({
+  months,
+  activeMonth,
+  onSelectMonth,
+  totals,
+  isFetching,
+  onRefresh,
+}: CalendarHeaderProps) {
+  const activeIdx = months.indexOf(activeMonth);
+  const hasPrev = activeIdx > 0;
+  const hasNext = activeIdx !== -1 && activeIdx < months.length - 1;
+
+  return (
+    <div className="flex flex-col gap-3.5 border-b border-border pb-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-2.5">
+          <div className="flex size-9 items-center justify-center rounded-lg border border-border bg-card text-foreground">
+            <CalendarDays className="size-4" />
+          </div>
+          <h1 className="font-heading text-lg font-semibold tracking-tight text-foreground">
+            Calendar
+          </h1>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={onRefresh}
+            disabled={isFetching}
+            className="h-8 text-xs gap-1.5 bg-card border-border cursor-pointer transition-transform active:scale-95"
+          >
+            <RefreshCw className={cn('size-3.5', isFetching && 'animate-spin')} />
+            <span>Refresh</span>
+          </Button>
+          <Link
+            href="/dashboard/ai-studio"
+            className="inline-flex h-8 items-center gap-1.5 rounded-md bg-primary px-3 text-xs font-medium text-primary-foreground hover:bg-primary/90 transition-all active:scale-95"
+          >
+            <Plus className="size-3.5" />
+            <span>New Post</span>
+          </Link>
+        </div>
+      </div>
+
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center rounded-lg border border-border bg-card p-0.5">
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={!hasPrev}
+              onClick={() => hasPrev && onSelectMonth(months[activeIdx - 1])}
+              aria-label="Previous active month"
+              className="size-7 p-0 cursor-pointer transition-transform active:scale-90"
+            >
+              <ChevronLeft className="size-4" />
+            </Button>
+            <span className="px-3 text-xs font-semibold text-foreground min-w-36 text-center">
+              {formatMonthLabel(activeMonth)}
+            </span>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              disabled={!hasNext}
+              onClick={() => hasNext && onSelectMonth(months[activeIdx + 1])}
+              aria-label="Next active month"
+              className="size-7 p-0 cursor-pointer transition-transform active:scale-90"
+            >
+              <ChevronRight className="size-4" />
+            </Button>
+          </div>
+
+          {months.length > 1 && (
+            <div className="flex flex-wrap items-center gap-1">
+              {months.map((m) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => onSelectMonth(m)}
+                  className={cn(
+                    'rounded-md px-2.5 py-1 text-[11px] font-medium transition-all duration-150 active:scale-95 cursor-pointer border',
+                    m === activeMonth
+                      ? 'border-foreground/40 bg-card text-foreground'
+                      : 'border-border bg-background text-muted-foreground hover:text-foreground hover:border-foreground/25',
+                  )}
+                >
+                  {formatMonthLabel(m)}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          {ORDERED_STATUSES.map((status) => {
+            const meta = STATUS_META[status];
+            const count = totals[status];
+            return (
+              <Badge
+                key={status}
+                variant="outline"
+                className={cn(
+                  'gap-1.5 rounded-full text-[11px] px-2.5 py-0.5 transition-colors',
+                  meta.badgeClass,
+                )}
+              >
+                <span className={cn('size-1.5 rounded-full', meta.dotClass)} />
+                <span>{meta.label}</span>
+                <strong className="font-semibold">{count}</strong>
+              </Badge>
+            );
+          })}
+        </div>
+      </div>
+    </div>
+  );
+}
