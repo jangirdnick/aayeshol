@@ -8,6 +8,7 @@ export {
   SidebarThemeToggle,
   SidebarProfileMenu,
   DashboardPageHeader,
+  DashboardOverviewView,
 } from './components';
 
 // Hooks

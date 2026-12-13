@@ -47,7 +47,7 @@ export function IntegrationsView() {
       />
 
       {/* Main Content Area */}
-      <div className="flex flex-col justify-between gap-6 w-full h-full p-2.5 md:p-6">
+      <div className="flex flex-col justify-between gap-6 w-full h-full p-4 md:p-6">
         {/* Status Feedback Banner */}
         {feedbackMessage && (
           <div
@@ -58,7 +58,7 @@ export function IntegrationsView() {
                 ? 'border-destructive/40 bg-destructive/10 text-destructive'
                 : feedbackMessage.type === 'info'
                   ? 'border-primary/30 bg-primary/10 text-primary'
-                  : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400',
+                  : 'border-emerald-600/30 dark:border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
             )}
           >
             <div className="flex items-center gap-2">

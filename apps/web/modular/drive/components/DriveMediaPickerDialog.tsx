@@ -27,6 +27,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { ApiClientError } from '@/lib/http/axios-client';
+import { getErrorDescription } from '@/lib/errors';
 import { useDriveFilesInfiniteQuery } from '../hooks/use-drive-files-query';
 import { DRIVE_MAX_ATTACHMENTS, type DriveMediaCategory, type DriveMediaItem } from '../types';
 import { DriveThumbnail, formatDriveFileSize } from './DriveThumbnail';
@@ -303,9 +304,10 @@ export function DriveMediaPickerDialog({
                 Google Drive Connection Required
               </p>
               <p className="text-xs text-muted-foreground mt-1 max-w-md">
-                {error instanceof Error
-                  ? error.message
-                  : 'Connect your YouTube & Google Drive account in Integrations to browse files.'}
+                {getErrorDescription(
+                  error,
+                  'Connect your YouTube & Google Drive account in Integrations to browse files.',
+                )}
               </p>
               <Link
                 href="/dashboard/integrations"
@@ -320,7 +322,7 @@ export function DriveMediaPickerDialog({
               <AlertCircle className="size-6 text-destructive mb-2" />
               <p className="text-sm font-semibold text-foreground">Failed to load Drive files</p>
               <p className="text-xs text-muted-foreground mt-1 max-w-md">
-                {error instanceof Error ? error.message : 'An unexpected error occurred.'}
+                {getErrorDescription(error, 'An unexpected error occurred.')}
               </p>
               <Button
                 type="button"

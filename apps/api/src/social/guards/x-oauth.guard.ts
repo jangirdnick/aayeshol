@@ -3,6 +3,7 @@ import {
   ExecutionContext,
   UnauthorizedException,
   BadRequestException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { ConfigService } from '@nestjs/config';
@@ -22,6 +23,13 @@ import { OAUTH_SCOPES } from '../constants/social.constants.js';
 export class XOAuthGuard extends AuthGuard('x') {
   constructor(private readonly socialService: SocialService) {
     super();
+  }
+
+  override canActivate(context: ExecutionContext) {
+    if (process.env.ENABLE_X_INTEGRATION !== 'true') {
+      throw new ServiceUnavailableException('X (Twitter) integration is coming soon.');
+    }
+    return super.canActivate(context);
   }
 
   override async getAuthenticateOptions(context: ExecutionContext) {
@@ -56,10 +64,10 @@ export class XCallbackGuard extends AuthGuard('x') {
     super();
   }
 
-  override handleRequest<TUser = any>(
-    err: any,
-    user: any,
-    info: any,
+  override handleRequest<TUser = AuthenticatedUser>(
+    err: Error | null,
+    user: TUser | false | null | undefined,
+    info: unknown,
     context: ExecutionContext,
   ): TUser {
     if (err || !user) {

@@ -11,7 +11,9 @@ import {
   useUpdatePostMutation,
 } from '@/modular/calendar';
 import { useAuthStore } from '@/modular/account';
+import { getWorkspacePreferences } from '@/modular/settings';
 import { useSocialAccountsQuery } from '@/modular/integrations';
+import { parseAiStudioDriveParams } from '@/modular/drive/utils/ai-studio-link.util';
 import { stripHtmlToText } from '@/components/ui/rich-text-editor';
 import { parseStudioApiError, type StudioApiError } from '../utils/ai-studio-error.util';
 import {
@@ -74,8 +76,10 @@ export function AiStudioView() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const postIdParam = searchParams.get('postId');
+  const driveFileIdParam = searchParams.get('driveFileId');
   const hydratedPostIdRef = React.useRef<string | null>(null);
   const restoredForUserRef = React.useRef<string | null>(null);
+  const driveAttachmentAppliedRef = React.useRef<string | null>(null);
   const userId = useAuthStore((state) => state.user?.id);
 
   const [editingContext, setEditingContext] = React.useState<{
@@ -96,7 +100,7 @@ export function AiStudioView() {
     const set = new Set<AITargetPlatform>();
     for (const acc of socialAccounts) {
       const mapped = PROVIDER_TO_AI_PLATFORM[acc.provider];
-      if (mapped) set.add(mapped);
+      if (mapped && mapped !== 'twitter') set.add(mapped);
     }
     return Array.from(set);
   }, [socialAccounts]);
@@ -131,17 +135,20 @@ export function AiStudioView() {
     if (restoredForUserRef.current !== userId) {
       restoredForUserRef.current = userId;
       if (!postIdParam) {
+        const prefs = getWorkspacePreferences(userId);
         const saved = loadOrResetAiStudioDraft(userId);
         if (saved) {
           setSelectedPlatforms(saved.selectedPlatforms ?? []);
           setPlatformPosts(saved.platformPosts);
           setPlatformSchedules(saved.platformSchedules ?? {});
           setGeneratedTitle(saved.generatedTitle ?? null);
-          setLanguage(saved.language ?? 'english');
+          setLanguage(saved.language ?? prefs.defaultLanguage);
           setCustomInstructions(saved.customInstructions ?? '');
           setToneDna(saved.toneDna ?? {});
           setToneDnaDriveFiles(saved.toneDnaDriveFiles ?? []);
           setEditingContext(saved.editingContext ?? null);
+        } else {
+          setLanguage(prefs.defaultLanguage);
         }
       }
     }
@@ -172,6 +179,76 @@ export function AiStudioView() {
     toneDna,
     toneDnaDriveFiles,
     editingContext,
+  ]);
+
+  // Attach a media asset handed off from `/dashboard/assets?` via the
+  // "Use in AI Studio" action. Waits for connected accounts so the asset lands
+  // on a platform the user can actually publish to.
+  React.useEffect(() => {
+    if (!userId || !hasLoadedAccounts || !driveFileIdParam) return;
+    if (driveAttachmentAppliedRef.current === driveFileIdParam) return;
+    driveAttachmentAppliedRef.current = driveFileIdParam;
+
+    const item = parseAiStudioDriveParams(searchParams);
+    if (!item) return;
+
+    const target = selectedPlatforms[0] ?? connectedPlatforms[0] ?? 'linkedin';
+    const isConnected = connectedPlatforms.includes(target);
+
+    setPlatformPosts((prev) => {
+      const list = prev[target] ?? [];
+      const first = list[0] ?? {
+        id: `${target}-1`,
+        content: '',
+        mediaUrl: '',
+        scheduledAt: '',
+      };
+
+      if ((first.driveFiles ?? []).some((file) => file.id === item.id)) {
+        return prev;
+      }
+
+      return {
+        ...prev,
+        [target]: [{ ...first, driveFiles: [...(first.driveFiles ?? []), item] }, ...list.slice(1)],
+      };
+    });
+
+    if (isConnected) {
+      setSelectedPlatforms((prev) => (prev.includes(target) ? prev : [...prev, target]));
+      setFormError(null);
+      setPublishNotice(
+        `${item.name} attached to ${PLATFORM_POST_RULES[target].label}. Add a prompt to generate around it.`,
+      );
+    } else {
+      setFormError({
+        target: 'workspace',
+        message: `Attached ${item.name}. Connect LinkedIn in Integrations to publish this media.`,
+      });
+    }
+
+    // Remove one-shot handoff params while preserving any postId hydration.
+    const nextParams = new URLSearchParams(searchParams.toString());
+    for (const key of [
+      'driveFileId',
+      'driveFileName',
+      'driveFileMime',
+      'driveFileCategory',
+      'driveFileSize',
+      'driveFileHasThumbnail',
+    ]) {
+      nextParams.delete(key);
+    }
+    const query = nextParams.toString();
+    router.replace(`/dashboard/ai-studio${query ? `?${query}` : ''}`, { scroll: false });
+  }, [
+    userId,
+    hasLoadedAccounts,
+    driveFileIdParam,
+    selectedPlatforms,
+    connectedPlatforms,
+    searchParams,
+    router,
   ]);
 
   // Clear persisted draft on full browser page refresh / tab unload
@@ -250,12 +327,8 @@ export function AiStudioView() {
   }, [postDetailQuery.error, pushApiError]);
 
   const timezone = React.useMemo(() => {
-    try {
-      return Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata';
-    } catch {
-      return 'Asia/Kolkata';
-    }
-  }, []);
+    return getWorkspacePreferences(userId).defaultTimezone;
+  }, [userId]);
 
   const {
     mutate,
@@ -327,6 +400,7 @@ export function AiStudioView() {
   });
 
   const handleTogglePlatform = (platform: AITargetPlatform) => {
+    if (platform === 'twitter') return;
     if (!connectedPlatforms.includes(platform)) {
       setFormError({
         target: 'workspace',
@@ -359,7 +433,7 @@ export function AiStudioView() {
     setPlatformPosts(createDefaultPlatformPosts());
     setPlatformSchedules({});
     setGeneratedTitle(null);
-    setLanguage('english');
+    setLanguage(getWorkspacePreferences(userId).defaultLanguage);
     setCustomInstructions('');
     setToneDna({});
     setToneDnaDriveFiles([]);

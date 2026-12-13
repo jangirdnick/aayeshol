@@ -6,3 +6,4 @@ export { SidebarThemeToggle } from './sidebar/SidebarThemeToggle';
 export { SidebarProfileMenu } from './sidebar/SidebarProfileMenu';
 export { DashboardShell } from './DashboardShell';
 export { DashboardPageHeader, type DashboardPageHeaderProps } from './DashboardPageHeader';
+export { DashboardOverviewView } from './DashboardOverviewView';

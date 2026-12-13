@@ -1,4 +1,16 @@
-import { Body, Controller, Get, HttpCode, HttpStatus, Post, Req, Res } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  HttpCode,
+  HttpStatus,
+  Param,
+  Patch,
+  Post,
+  Req,
+  Res,
+} from '@nestjs/common';
 import type { Request, Response } from 'express';
 import * as crypto from 'node:crypto';
 
@@ -9,6 +21,8 @@ import { VerifyLoginOtpDto } from './dto/verify-login-otp.dto.js';
 import { VerifyEmailDto } from './dto/verify-email.dto.js';
 import { ForgotPasswordDto } from './dto/forgot-password.dto.js';
 import { ResetPasswordDto } from './dto/reset-password.dto.js';
+import { SessionIdParamDto, UpdateProfileDto } from './dto/update-profile.dto.js';
+import { DeleteAccountDto } from './dto/delete-account.dto.js';
 import { Public } from './decorators/public.decorator.js';
 import { CurrentUser } from './decorators/current-user.decorator.js';
 import { REFRESH_TOKEN_COOKIE } from './utils/token.util.js';
@@ -407,5 +421,39 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   getMe(@CurrentUser() user: AuthenticatedUser) {
     return this.authService.getMe(user, user);
+  }
+
+  @Patch('profile')
+  @HttpCode(HttpStatus.OK)
+  updateProfile(@CurrentUser() user: AuthenticatedUser, @Body() dto: UpdateProfileDto) {
+    return this.authService.updateProfile(user, dto, user);
+  }
+
+  @Get('sessions')
+  @HttpCode(HttpStatus.OK)
+  getSessions(@CurrentUser() user: AuthenticatedUser) {
+    return this.authService.getSessions(user, user);
+  }
+
+  @Delete('sessions/:id')
+  @HttpCode(HttpStatus.OK)
+  revokeSession(@CurrentUser() user: AuthenticatedUser, @Param() params: SessionIdParamDto) {
+    return this.authService.revokeSession(user, params.id, user);
+  }
+
+  /**
+   * `DELETE /api/auth/account`
+   * Permanently deletes the authenticated user's account and all related data.
+   *
+   * @security Requires the current password and an explicit `DELETE` confirmation.
+   */
+  @Delete('account')
+  @HttpCode(HttpStatus.OK)
+  deleteAccount(
+    @CurrentUser() user: AuthenticatedUser,
+    @Body() dto: DeleteAccountDto,
+    @Res({ passthrough: true }) res: Response,
+  ) {
+    return this.authService.deleteAccount(user, dto, res, user);
   }
 }

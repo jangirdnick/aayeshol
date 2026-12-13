@@ -1,6 +1,7 @@
 'use client';
 
 import * as React from 'react';
+import { getErrorMessage } from '@/lib/errors';
 import { SUPPORTED_SOCIAL_PLATFORMS } from '../constants';
 import { useSocialAccountsQuery } from './use-social-accounts-query';
 import { useDisconnectSocialMutation } from './use-disconnect-social-mutation';
@@ -50,7 +51,7 @@ export function useIntegrations() {
     onError: (err) => {
       setFeedbackMessage({
         type: 'error',
-        text: err.message || 'Failed to disconnect account. Please try again.',
+        text: getErrorMessage(err, 'Failed to disconnect account. Please try again.'),
       });
     },
   });
@@ -66,7 +67,7 @@ export function useIntegrations() {
     onError: (err, platform) => {
       setFeedbackMessage({
         type: 'error',
-        text: `Failed to initiate ${platform} connection: ${err.message}`,
+        text: `Failed to initiate ${platform} connection: ${getErrorMessage(err)}`,
       });
     },
   });
@@ -113,6 +114,12 @@ export function useIntegrations() {
   // Merge static platform metadata with live connected account status from backend
   const platforms = React.useMemo<SocialPlatformConfig[]>(() => {
     return SUPPORTED_SOCIAL_PLATFORMS.map((platform) => {
+      if (platform.comingSoon) {
+        return {
+          ...platform,
+          account: null,
+        };
+      }
       const matchingAccount = connectedAccounts.find((acc) =>
         matchPlatformId(acc.provider, platform.id),
       );
@@ -169,6 +176,7 @@ export function useIntegrations() {
   }, [platforms, filterStatus, searchQuery]);
 
   const connectPlatform = (platform: SocialPlatformConfig) => {
+    if (platform.comingSoon) return;
     connect(platform.id);
   };
 

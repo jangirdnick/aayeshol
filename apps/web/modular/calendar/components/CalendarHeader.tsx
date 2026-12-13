@@ -39,15 +39,19 @@ export function CalendarHeader({
   const hasNext = activeIdx !== -1 && activeIdx < months.length - 1;
 
   return (
-    <div className="flex flex-col gap-3.5 border-b border-border pb-4">
+    <header className="flex flex-col gap-3 border-b border-border/80 bg-background/95 px-4 md:px-6 py-3 shrink-0">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <div className="flex size-9 items-center justify-center rounded-lg border border-border bg-card text-foreground">
-            <CalendarDays className="size-4" />
-          </div>
+        <div className="flex items-center gap-3">
           <h1 className="font-heading text-lg font-semibold tracking-tight text-foreground">
             Calendar
           </h1>
+          <Badge
+            variant="outline"
+            className="gap-1.5 rounded-full border-border/80 bg-muted/40 px-2.5 py-0.5 text-xs font-medium text-foreground shrink-0"
+          >
+            <CalendarDays className="size-3 text-muted-foreground" />
+            <span>{formatMonthLabel(activeMonth)}</span>
+          </Badge>
         </div>
 
         <div className="flex items-center gap-2">
@@ -144,6 +148,6 @@ export function CalendarHeader({
           })}
         </div>
       </div>
-    </div>
+    </header>
   );
 }

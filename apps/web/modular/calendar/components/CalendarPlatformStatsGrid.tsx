@@ -85,6 +85,14 @@ export function CalendarPlatformStatsGrid({
                   <span className="text-xs font-semibold text-foreground truncate">
                     {AI_PLATFORM_LABELS[platform]}
                   </span>
+                  {platform === 'twitter' && (
+                    <Badge
+                      variant="outline"
+                      className="rounded-full text-[9px] px-1.5 py-0 text-muted-foreground border-border/70 shrink-0"
+                    >
+                      Soon
+                    </Badge>
+                  )}
                 </div>
                 <Badge
                   variant="outline"

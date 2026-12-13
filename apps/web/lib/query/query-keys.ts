@@ -38,6 +38,8 @@ export const queryKeys = {
       [...queryKeys.posts.lists(), filters ?? {}] as const,
     details: () => [...queryKeys.posts.all, 'detail'] as const,
     detail: (id: string) => [...queryKeys.posts.details(), id] as const,
+    dashboardSummary: (days?: number, timezone?: string) =>
+      [...queryKeys.posts.all, 'dashboard-summary', days ?? 14, timezone ?? 'local'] as const,
   },
 
   /** Media assets from Google Drive or uploads */

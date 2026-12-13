@@ -20,6 +20,7 @@ import { PostStatus } from '../generated/prisma/enums.js';
 import {
   CalendarDayQueryDto,
   CalendarOverviewQueryDto,
+  DashboardSummaryQueryDto,
   UpdatePostDto,
 } from './dto/calendar.dto.js';
 import { PostIdParamDto, PublishPostsDto } from './dto/publish.dto.js';
@@ -44,6 +45,16 @@ export class PostsController {
           ? `Published ${result.liveCount} post(s) live successfully`
           : `Processed ${result.liveCount} live and ${result.scheduledCount} scheduled post(s)`;
     return successResponse(msg, result);
+  }
+
+  @Get('dashboard-summary')
+  @HttpCode(HttpStatus.OK)
+  async getDashboardSummary(
+    @CurrentUser() user: AuthenticatedUser,
+    @Query() query: DashboardSummaryQueryDto,
+  ) {
+    const summary = await this.postsService.getDashboardSummary(user.userId, query);
+    return successResponse('Dashboard summary retrieved successfully', summary);
   }
 
   @Get('calendar')

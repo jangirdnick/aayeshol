@@ -20,8 +20,8 @@ export function LegalNavbar() {
   };
 
   return (
-    <header className="sticky top-0 z-50 w-full border-b border-border/60 bg-background transition-colors print:hidden">
-      <div className="mx-auto flex h-15 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
+    <header className="sticky top-0 z-50 w-full border-b border-border/80 bg-background/95 transition-colors print:hidden">
+      <div className="mx-auto flex h-14 max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
         {/* Left: Brand & Return Navigation */}
         <div className="flex items-center gap-3 sm:gap-5">
           <Link
@@ -49,17 +49,17 @@ export function LegalNavbar() {
           </div>
         </div>
 
-        {/* Center: Tabs Switcher (Vercel / Perplexity Capsule) */}
+        {/* Center: Tabs Switcher matching Aayeshol Segmented Control */}
         <nav
           aria-label="Legal Documents Navigation"
-          className="flex items-center rounded-full border border-border/50 bg-muted/30 p-1 text-xs"
+          className="flex items-center rounded-lg border border-border/70 bg-muted/30 p-0.5 text-xs"
         >
           <Link
             href="/privacy-policy"
             className={cn(
-              'inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 font-medium transition-all duration-200',
+              'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium transition-colors',
               isPrivacy
-                ? 'bg-foreground text-background shadow-xs font-semibold'
+                ? 'bg-background text-foreground shadow-2xs'
                 : 'text-muted-foreground hover:text-foreground',
             )}
           >
@@ -69,9 +69,9 @@ export function LegalNavbar() {
           <Link
             href="/terms-of-service"
             className={cn(
-              'inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 font-medium transition-all duration-200',
+              'inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 font-medium transition-colors',
               isTerms
-                ? 'bg-foreground text-background shadow-xs font-semibold'
+                ? 'bg-background text-foreground shadow-2xs'
                 : 'text-muted-foreground hover:text-foreground',
             )}
           >

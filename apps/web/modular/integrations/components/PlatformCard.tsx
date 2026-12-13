@@ -131,10 +131,17 @@ export function PlatformCard({
             {isConnected ? (
               <Badge
                 variant="outline"
-                className="gap-1.5 rounded-full py-0.5 px-2 text-[11px] font-medium border-emerald-500/20 bg-emerald-500/10 text-emerald-500"
+                className="gap-1.5 rounded-full py-0.5 px-2 text-[11px] font-medium border-emerald-600/25 dark:border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400"
               >
                 <span className="size-1.5 rounded-full bg-emerald-500" />
                 Connected
+              </Badge>
+            ) : platform.comingSoon ? (
+              <Badge
+                variant="outline"
+                className="rounded-full text-[11px] font-medium text-muted-foreground border-border/70 bg-muted/30 py-0.5 px-2"
+              >
+                Soon
               </Badge>
             ) : (
               <Badge
@@ -266,6 +273,21 @@ export function PlatformCard({
                 </button>
               </div>
             )}
+            {tokenExpiryInfo && (
+              <div className="h-1 w-full overflow-hidden rounded-full bg-zinc-200/70 dark:bg-zinc-900/90">
+                <div
+                  style={{ width: '100%' }}
+                  className={cn(
+                    'h-full rounded-full transition-all',
+                    tokenExpiryInfo.isExpired
+                      ? 'bg-red-500'
+                      : tokenExpiryInfo.isUrgent
+                        ? 'bg-orange-500'
+                        : 'bg-emerald-500',
+                  )}
+                />
+              </div>
+            )}
           </div>
         )}
 
@@ -286,7 +308,7 @@ export function PlatformCard({
       <div className="mt-4 flex items-center justify-between gap-3 border-t border-border/50 pt-3">
         {isConnected ? (
           <>
-            <div className="flex items-center gap-1.5 text-xs text-emerald-500 font-medium">
+            <div className="flex items-center gap-1.5 text-xs text-emerald-700 dark:text-emerald-400 font-medium">
               <CheckCircle2 className="size-3.5 shrink-0" />
               <span>Ready to publish</span>
             </div>
@@ -297,6 +319,18 @@ export function PlatformCard({
               className="rounded-md h-8 text-xs font-medium text-muted-foreground hover:text-destructive hover:border-destructive/30 hover:bg-destructive/10 cursor-pointer"
             >
               Disconnect
+            </Button>
+          </>
+        ) : platform.comingSoon ? (
+          <>
+            <span className="text-xs text-muted-foreground">Paid API tier required</span>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled
+              className="rounded-md h-8 px-3.5 text-xs font-medium text-muted-foreground"
+            >
+              Coming Soon
             </Button>
           </>
         ) : (

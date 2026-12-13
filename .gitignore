@@ -111,5 +111,7 @@ Thumbs.db
 # Local Dev Scratch Files
 # ─────────────────────────────────────────
 git/
+PROJECT_TASKS.md
 .vercel
 .env*
+report

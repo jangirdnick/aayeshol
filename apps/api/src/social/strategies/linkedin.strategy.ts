@@ -10,6 +10,13 @@ import { Platform } from '../../generated/prisma/client.js';
 import { OAUTH_SCOPES } from '../constants/social.constants.js';
 import type { SocialAuthProfile } from '../types/social.types.js';
 
+interface LinkedInUserInfoResponse {
+  sub: string;
+  name?: string;
+  email?: string;
+  picture?: string;
+}
+
 /**
  * Passport.js Strategy for LinkedIn account connection via OAuth 2.0 (OpenID Connect + w_member_social).
  *
@@ -39,7 +46,10 @@ export class LinkedinStrategy extends PassportStrategy(LinkedInOAuth2Strategy, '
    * Retrieves profile information from LinkedIn's OpenID Connect /v2/userinfo endpoint.
    * Modern LinkedIn apps use OpenID Connect (sub, name, email, picture) instead of deprecated r_liteprofile.
    */
-  userProfile(accessToken: string, done: (err?: Error | null, profile?: any) => void): void {
+  userProfile(
+    accessToken: string,
+    done: (err?: Error | null, profile?: LinkedInProfile) => void,
+  ): void {
     fetch('https://api.linkedin.com/v2/userinfo', {
       headers: {
         Authorization: `Bearer ${accessToken}`,
@@ -50,19 +60,19 @@ export class LinkedinStrategy extends PassportStrategy(LinkedInOAuth2Strategy, '
           const text = await res.text();
           throw new Error(`LinkedIn /v2/userinfo failed (${res.status}): ${text}`);
         }
-        return res.json();
+        return res.json() as Promise<LinkedInUserInfoResponse>;
       })
       .then((data) => {
         done(null, {
           id: data.sub,
-          displayName: data.name,
+          displayName: data.name ?? '',
           emails: data.email ? [{ value: data.email }] : [],
           photos: data.picture ? [{ value: data.picture }] : [],
           _raw: JSON.stringify(data),
           _json: data,
-        });
+        } as LinkedInProfile);
       })
-      .catch((err) => {
+      .catch((err: Error) => {
         this.logger.error(`Failed to fetch LinkedIn userinfo: ${err.message}`);
         done(err);
       });

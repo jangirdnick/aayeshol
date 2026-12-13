@@ -57,7 +57,7 @@ export function AiConversationSection({
               <Bot className="size-4" />
             </div>
             <div className="flex flex-col gap-0.5">
-              <CardTitle className="text-sm font-semibold">2. AI Conversation</CardTitle>
+              <CardTitle className="text-sm font-semibold">AI Conversation</CardTitle>
             </div>
           </div>
           <Badge

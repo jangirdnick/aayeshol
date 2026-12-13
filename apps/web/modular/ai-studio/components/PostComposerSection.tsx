@@ -142,14 +142,14 @@ export function PostComposerSection({
         <CardHeader className="border-b border-border/60 pb-4">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2.5">
-              <div className="flex size-8 items-center justify-center rounded-lg bg-primary/10 text-primary border border-primary/20">
+              <div className="flex size-8 items-center justify-center rounded-lg bg-background text-foreground border border-border">
                 <PenLine className="size-4" />
               </div>
               <div className="flex flex-col gap-0.5 min-w-0">
-                <CardTitle className="text-sm font-semibold">1. Post Workspace</CardTitle>
+                <CardTitle className="text-sm font-semibold">Post Workspace</CardTitle>
                 {generatedTitle ? (
                   <CardDescription className="text-xs truncate">
-                    <span className="inline-flex items-center gap-1 text-emerald-400 font-medium">
+                    <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-medium">
                       <Sparkles className="size-3 shrink-0" />
                       <span className="truncate">{generatedTitle}</span>
                     </span>
@@ -170,20 +170,23 @@ export function PostComposerSection({
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
               {AI_TARGET_PLATFORMS.map((platform) => {
                 const meta = PLATFORM_META[platform];
-                const isConnected = connectedPlatforms.includes(platform);
+                const isComingSoon = platform === 'twitter';
+                const isConnected = !isComingSoon && connectedPlatforms.includes(platform);
                 const isSelected = isConnected && selectedPlatforms.includes(platform);
 
                 return (
                   <button
                     key={platform}
                     type="button"
-                    disabled={isGenerating || isLoadingAccounts || !isConnected}
-                    onClick={() => onTogglePlatform(platform)}
+                    disabled={isGenerating || isLoadingAccounts || !isConnected || isComingSoon}
+                    onClick={() => !isComingSoon && onTogglePlatform(platform)}
                     aria-pressed={isSelected}
                     title={
-                      !isLoadingAccounts && !isConnected
-                        ? `Connect ${meta.label} in Integrations first`
-                        : undefined
+                      isComingSoon
+                        ? 'X (Twitter) integration is coming soon'
+                        : !isLoadingAccounts && !isConnected
+                          ? `Connect ${meta.label} in Integrations first`
+                          : undefined
                     }
                     className={cn(
                       'flex items-center gap-2.5 rounded-lg border p-2.5 text-left transition-all duration-150 active:scale-[0.98] cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed',
@@ -198,13 +201,26 @@ export function PostComposerSection({
                         {meta.label}
                       </span>
                       <span className="text-[10px] text-muted-foreground truncate">
-                        {!isLoadingAccounts && !isConnected ? 'Not connected' : meta.hint}
+                        {isComingSoon
+                          ? 'Coming Soon'
+                          : !isLoadingAccounts && !isConnected
+                            ? 'Not connected'
+                            : meta.hint}
                       </span>
                     </div>
-                    {isSelected && (
-                      <div className="flex size-4 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
-                        <Check className="size-2.5" />
-                      </div>
+                    {isComingSoon ? (
+                      <Badge
+                        variant="outline"
+                        className="rounded-full text-[9px] px-1.5 py-0 text-muted-foreground border-border/70 shrink-0"
+                      >
+                        Soon
+                      </Badge>
+                    ) : (
+                      isSelected && (
+                        <div className="flex size-4 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
+                          <Check className="size-2.5" />
+                        </div>
+                      )
                     )}
                   </button>
                 );
