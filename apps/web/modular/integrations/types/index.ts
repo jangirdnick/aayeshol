@@ -48,6 +48,7 @@ export interface SocialPlatformConfig {
   description: string;
   capabilities: string[];
   docsUrl?: string;
+  comingSoon?: boolean;
   account?: ConnectedProfileData | null;
   isConnecting?: boolean;
 }

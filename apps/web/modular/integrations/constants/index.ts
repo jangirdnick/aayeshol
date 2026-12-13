@@ -24,6 +24,7 @@ export const SUPPORTED_SOCIAL_PLATFORMS: SocialPlatformConfig[] = [
       'Schedule automated single posts, multi-tweet threads, and video uploads using official Twitter API v2 with PKCE token security.',
     capabilities: ['Single Tweets', 'Thread Storms', 'Video & GIF Delivery', 'Engagement Metrics'],
     docsUrl: 'https://developer.x.com/en/docs/twitter-api',
+    comingSoon: true,
   },
   {
     id: 'INSTAGRAM',

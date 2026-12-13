@@ -3,6 +3,7 @@ import {
   ConflictException,
   Injectable,
   Logger,
+  NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -28,6 +29,8 @@ import type { VerifyLoginOtpDto } from './dto/verify-login-otp.dto.js';
 import type { VerifyEmailDto } from './dto/verify-email.dto.js';
 import type { ForgotPasswordDto } from './dto/forgot-password.dto.js';
 import type { ResetPasswordDto } from './dto/reset-password.dto.js';
+import type { UpdateProfileDto } from './dto/update-profile.dto.js';
+import type { DeleteAccountDto } from './dto/delete-account.dto.js';
 import type {
   AuthenticatedUser,
   EmailVerificationChallenge,
@@ -866,6 +869,150 @@ export class AuthService {
         error,
         ctx,
       );
+    }
+  }
+
+  /**
+   * Updates the authenticated user's profile name and lastName.
+   */
+  async updateProfile(user: AuthenticatedUser, dto: UpdateProfileDto, ctx: RequestContext) {
+    try {
+      const updated = await this.prisma.user.update({
+        where: { id: user.userId },
+        data: {
+          name: dto.name.trim(),
+          lastName: dto.lastName?.trim() || null,
+        },
+      });
+      return successResponse('Profile updated successfully', this.helper.toSafeUser(updated));
+    } catch (error) {
+      this.helper.handleError(this.logger, `Update profile for user ${user.userId}`, error, ctx);
+    }
+  }
+
+  /**
+   * Lists active authentication sessions for the authenticated user.
+   */
+  async getSessions(user: AuthenticatedUser, ctx: RequestContext) {
+    try {
+      const sessions = await this.prisma.session.findMany({
+        where: {
+          userId: user.userId,
+          expiresAt: { gt: new Date() },
+        },
+        orderBy: { createdAt: 'desc' },
+        select: {
+          id: true,
+          ipAddress: true,
+          userAgent: true,
+          createdAt: true,
+          expiresAt: true,
+        },
+      });
+
+      const items = sessions.map((s) => ({
+        id: s.id,
+        ipAddress: s.ipAddress,
+        userAgent: s.userAgent,
+        createdAt: s.createdAt.toISOString(),
+        expiresAt: s.expiresAt.toISOString(),
+        isCurrent: s.id === user.sessionId,
+      }));
+
+      return successResponse('Active sessions retrieved', items);
+    } catch (error) {
+      this.helper.handleError(this.logger, `List sessions for user ${user.userId}`, error, ctx);
+    }
+  }
+
+  /**
+   * Revokes a specific active session owned by the authenticated user.
+   */
+  async revokeSession(user: AuthenticatedUser, sessionId: string, ctx: RequestContext) {
+    try {
+      const deleted = await this.prisma.session.deleteMany({
+        where: {
+          id: sessionId,
+          userId: user.userId,
+        },
+      });
+
+      if (deleted.count === 0) {
+        throw new NotFoundException('Session not found.');
+      }
+
+      return successResponse('Session revoked successfully', { id: sessionId, revoked: true });
+    } catch (error) {
+      this.helper.handleError(
+        this.logger,
+        `Revoke session ${sessionId} for user ${user.userId}`,
+        error,
+        ctx,
+      );
+    }
+  }
+
+  /**
+   * Permanently deletes the authenticated user's account and all related data.
+   *
+   * ### Context
+   * Irreversible self-service account deletion from the Settings danger zone.
+   *
+   * ### Actual Behavior
+   * 1. Verifies the supplied password against the stored bcrypt hash.
+   * 2. Collects the user's session IDs so their Redis caches can be evicted.
+   * 3. Deletes the `User` row; PostgreSQL cascades to `Account`, `RefreshToken`,
+   *    `Session`, `SocialAccount`, `SocialToken`, and `SocialPost` records.
+   * 4. Clears the refresh-token cookie and every cached session.
+   *
+   * @param user - Authenticated user payload from the current JWT.
+   * @param dto - Password and explicit `DELETE` confirmation.
+   * @param res - Express response used to clear the refresh cookie.
+   * @param ctx - Request context for structured logging.
+   * @returns Success response with `null` data.
+   *
+   * @security Uses `400 Bad Request` for an incorrect password instead of `401` so the
+   * HTTP client does not attempt a token refresh and retry the destructive request.
+   */
+  async deleteAccount(
+    user: AuthenticatedUser,
+    dto: DeleteAccountDto,
+    res: Response,
+    ctx?: RequestContext,
+  ) {
+    try {
+      const account = await this.prisma.account.findUnique({
+        where: { userId: user.userId },
+        select: { password: true },
+      });
+
+      if (!account) {
+        throw new NotFoundException('Account not found.');
+      }
+
+      const passwordValid = await bcrypt.compare(dto.password, account.password);
+      if (!passwordValid) {
+        throw new BadRequestException('Incorrect password. Account deletion cancelled.');
+      }
+
+      const sessions = await this.prisma.session.findMany({
+        where: { userId: user.userId },
+        select: { id: true },
+      });
+
+      // Cascades to Account, RefreshToken, Session, SocialAccount, SocialToken, and SocialPost.
+      await this.prisma.user.delete({ where: { id: user.userId } });
+
+      await Promise.allSettled(
+        sessions.map((session) => this.redis.del(KEY_SESSION_CACHE(session.id), ctx)),
+      );
+
+      this.helper.clearRefreshCookie(res);
+      this.logger.log(`User permanently deleted: ${user.userId}${this.helper.formatContext(ctx)}`);
+
+      return successResponse('Account permanently deleted', null);
+    } catch (error) {
+      this.helper.handleError(this.logger, `Delete account for user ${user.userId}`, error, ctx);
     }
   }
 }

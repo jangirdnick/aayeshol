@@ -40,6 +40,7 @@ export function LoginForm({
   const router = useRouter();
   const searchParams = useSearchParams();
   const redirectUrl = searchParams.get('redirect') || '/dashboard';
+  const accountDeleted = searchParams.get('accountDeleted') === '1';
 
   const [step, setStep] = useState<LoginStep>(initialStep);
   const [email, setEmail] = useState(initialEmail);
@@ -177,6 +178,15 @@ export function LoginForm({
               Comes Alive
             </h1>
           </div>
+
+          {accountDeleted && (
+            <div
+              className="p-3.5 mb-4 text-sm rounded-xl bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20 font-medium"
+              role="status"
+            >
+              Your account has been permanently deleted.
+            </div>
+          )}
 
           {credentialErrors.root && (
             <div

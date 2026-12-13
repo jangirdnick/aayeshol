@@ -20,6 +20,7 @@ import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { PlatformBrandIcon } from '@/modular/integrations/components/PlatformBrandIcon';
 import { stripHtmlToText } from '@/components/ui/rich-text-editor';
+import { getErrorDescription } from '@/lib/errors';
 import { cn } from '@/lib/utils';
 import {
   AI_PLATFORM_LABELS,
@@ -61,6 +62,7 @@ export function CalendarDayDialog({ date, timezone, open, onOpenChange }: Calend
   const [searchInput, setSearchInput] = React.useState('');
   const [debouncedSearch, setDebouncedSearch] = React.useState('');
   const [confirmDeleteId, setConfirmDeleteId] = React.useState<string | null>(null);
+  const [deleteError, setDeleteError] = React.useState<string | null>(null);
   const deletePostMutation = useDeletePostMutation();
   const scrollContainerRef = React.useRef<HTMLDivElement | null>(null);
   const sentinelRef = React.useRef<HTMLDivElement | null>(null);
@@ -141,8 +143,8 @@ export function CalendarDayDialog({ date, timezone, open, onOpenChange }: Calend
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-2xl max-h-[85vh] flex flex-col rounded-xl p-0 overflow-hidden bg-card border-border">
-        <DialogHeader className="border-b border-border px-5 py-4 pr-12 shrink-0 gap-3">
-          <div className="flex items-center gap-2.5">
+        <DialogHeader className="shrink-0 gap-3 border-b border-border px-4 py-4 pr-10 sm:px-5 sm:pr-12">
+          <div className="flex flex-wrap items-center gap-2.5">
             <DialogTitle className="text-sm font-semibold text-foreground">
               {date ? formatDateHeading(date) : 'Selected Date'}
             </DialogTitle>
@@ -155,8 +157,8 @@ export function CalendarDayDialog({ date, timezone, open, onOpenChange }: Calend
           </div>
 
           {/* Single Classic Filter & Sort Toolbar */}
-          <div className="flex flex-wrap items-center gap-2">
-            <div className="relative flex-1 min-w-44">
+          <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+            <div className="relative col-span-2 min-w-0 sm:flex-1 sm:min-w-44">
               <Search className="size-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <Input
                 type="search"
@@ -181,7 +183,7 @@ export function CalendarDayDialog({ date, timezone, open, onOpenChange }: Calend
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value as CalendarPostStatus | 'ALL')}
               aria-label="Filter by status"
-              className="h-8 rounded-md border border-border bg-background px-2.5 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring cursor-pointer"
+              className="h-8 w-full rounded-md border border-border bg-background px-2.5 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring cursor-pointer sm:w-auto"
             >
               {STATUS_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -194,7 +196,7 @@ export function CalendarDayDialog({ date, timezone, open, onOpenChange }: Calend
               value={platformFilter}
               onChange={(e) => setPlatformFilter(e.target.value as AITargetPlatform | 'ALL')}
               aria-label="Filter by platform"
-              className="h-8 rounded-md border border-border bg-background px-2.5 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring cursor-pointer"
+              className="h-8 w-full rounded-md border border-border bg-background px-2.5 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-ring cursor-pointer sm:w-auto"
             >
               {PLATFORM_OPTIONS.map((opt) => (
                 <option key={opt.value} value={opt.value}>
@@ -209,7 +211,7 @@ export function CalendarDayDialog({ date, timezone, open, onOpenChange }: Calend
               size="sm"
               onClick={() => setSortOrder((prev) => (prev === 'asc' ? 'desc' : 'asc'))}
               title="Toggle chronological sort order"
-              className="h-8 px-2.5 text-xs gap-1.5 bg-background border-border cursor-pointer shrink-0"
+              className="h-8 w-full px-2.5 text-xs gap-1.5 bg-background border-border cursor-pointer shrink-0 sm:w-auto"
             >
               <ArrowUpDown className="size-3.5" />
               <span>{sortOrder === 'asc' ? 'Asc' : 'Desc'}</span>
@@ -221,7 +223,7 @@ export function CalendarDayDialog({ date, timezone, open, onOpenChange }: Calend
                 variant="ghost"
                 size="sm"
                 onClick={handleResetFilters}
-                className="h-8 px-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer shrink-0"
+                className="h-8 w-full px-2 text-xs text-muted-foreground hover:text-foreground cursor-pointer shrink-0 sm:w-auto"
               >
                 Reset
               </Button>
@@ -232,8 +234,16 @@ export function CalendarDayDialog({ date, timezone, open, onOpenChange }: Calend
         {/* Scrollable Post Summary List */}
         <div
           ref={scrollContainerRef}
-          className="flex-1 overflow-y-auto px-5 py-4 flex flex-col gap-2.5 min-h-[240px]"
+          className="flex-1 overflow-y-auto px-4 py-4 flex flex-col gap-2.5 min-h-[240px] sm:px-5"
         >
+          {deleteError && (
+            <div
+              role="alert"
+              className="rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+            >
+              {deleteError}
+            </div>
+          )}
           {isLoading ? (
             <div className="flex flex-col items-center justify-center py-12 gap-2 text-xs text-muted-foreground">
               <Loader2 className="size-5 animate-spin text-foreground" />
@@ -243,7 +253,9 @@ export function CalendarDayDialog({ date, timezone, open, onOpenChange }: Calend
             <div className="flex flex-col items-center justify-center py-10 gap-3 text-center">
               <AlertCircle className="size-5 text-destructive" />
               <p className="text-xs text-destructive">
-                {error instanceof Error ? error.message : 'Failed to load calendar posts.'}
+                {error
+                  ? getErrorDescription(error, 'Failed to load calendar posts.')
+                  : 'Failed to load calendar posts.'}
               </p>
               <Button
                 type="button"
@@ -297,22 +309,22 @@ export function CalendarDayDialog({ date, timezone, open, onOpenChange }: Calend
                     }}
                     className="flex flex-col gap-2 rounded-lg border border-border bg-background p-3.5 text-left transition-colors hover:border-foreground/35 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
                         <PlatformBrandIcon
                           platform={AI_PLATFORM_TO_BRAND[post.platform]}
                           className="size-7 rounded-md shrink-0"
                         />
-                        <div className="flex items-center gap-2 min-w-0 text-xs">
-                          <span className="font-medium text-foreground truncate">
+                        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">
+                          <span className="max-w-[160px] truncate font-medium text-foreground sm:max-w-none">
                             {post.title || AI_PLATFORM_LABELS[post.platform]}
                           </span>
-                          <span className="text-muted-foreground shrink-0">•</span>
-                          <span className="text-[11px] text-muted-foreground shrink-0">
+                          <span className="hidden text-muted-foreground sm:inline">•</span>
+                          <span className="text-[11px] tabular-nums text-muted-foreground">
                             {formattedTime}
                           </span>
                           {mediaCount > 0 && (
-                            <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground shrink-0">
+                            <span className="inline-flex items-center gap-1 text-[11px] text-muted-foreground">
                               <ImageIcon className="size-3" />
                               <span>{mediaCount}</span>
                             </span>
@@ -341,7 +353,16 @@ export function CalendarDayDialog({ date, timezone, open, onOpenChange }: Calend
                               onClick={(e) => {
                                 e.stopPropagation();
                                 deletePostMutation.mutate(post.id, {
-                                  onSuccess: () => setConfirmDeleteId(null),
+                                  onSuccess: () => {
+                                    setConfirmDeleteId(null);
+                                    setDeleteError(null);
+                                  },
+                                  onError: (err) => {
+                                    setConfirmDeleteId(null);
+                                    setDeleteError(
+                                      getErrorDescription(err, 'Failed to delete this post.'),
+                                    );
+                                  },
                                 });
                               }}
                               className="h-6 px-2 text-[10px] rounded-full cursor-pointer"
@@ -388,7 +409,7 @@ export function CalendarDayDialog({ date, timezone, open, onOpenChange }: Calend
                             target="_blank"
                             rel="noopener noreferrer"
                             onClick={(e) => e.stopPropagation()}
-                            className="inline-flex items-center gap-1 text-emerald-50 hover:underline shrink-0"
+                            className="inline-flex items-center gap-1 text-emerald-600 hover:underline shrink-0 dark:text-emerald-400"
                           >
                             <ExternalLink className="size-3" />
                             <span>Live</span>

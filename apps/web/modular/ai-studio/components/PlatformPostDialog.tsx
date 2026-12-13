@@ -544,8 +544,8 @@ export function PlatformPostDialog({
           dialogStyle.dialogWidth,
         )}
       >
-        <DialogHeader className="border-b border-border/70 px-6 py-4 pr-12 shrink-0">
-          <div className="flex items-center justify-between gap-3">
+        <DialogHeader className="border-b border-border/70 px-4 py-3 pr-10 shrink-0 sm:px-6 sm:py-4 sm:pr-12">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
             <div className="flex items-center gap-3 min-w-0">
               <PlatformBrandIcon
                 platform={PLATFORM_BRAND_MAP[platform]}
@@ -593,7 +593,7 @@ export function PlatformPostDialog({
         </DialogHeader>
 
         {/* Scrollable Platform-Tailored Post Cards */}
-        <div className="flex-1 overflow-y-auto px-6 py-5">
+        <div className="flex-1 overflow-y-auto px-4 py-4 sm:px-6 sm:py-5">
           <div className={dialogStyle.getListClass(draftPosts.length)}>
             {listError && (
               <div
@@ -1138,7 +1138,7 @@ export function PlatformPostDialog({
           </div>
         </div>
 
-        <DialogFooter className="border-t border-border/70 px-6 py-3.5 mt-0 gap-2 shrink-0 bg-card">
+        <DialogFooter className="border-t border-border/70 px-4 py-3 sm:px-6 sm:py-3.5 mt-0 gap-2 shrink-0 bg-card">
           <Button
             type="button"
             variant="outline"

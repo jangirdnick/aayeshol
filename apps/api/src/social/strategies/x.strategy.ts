@@ -18,6 +18,31 @@ interface TwitterUserMeResponse {
   };
 }
 
+interface TwitterTokenResponse {
+  access_token: string;
+  refresh_token?: string;
+  token_type?: string;
+  expires_in?: number;
+  scope?: string;
+}
+
+type TokenExchangeCallback = (
+  err: Error | null,
+  accessToken?: string,
+  refreshToken?: string,
+  results?: TwitterTokenResponse,
+) => void;
+
+interface StrategyWithOAuth2 {
+  _oauth2: {
+    getOAuthAccessToken: (
+      code: string,
+      params: Record<string, string>,
+      callback: TokenExchangeCallback,
+    ) => Promise<void>;
+  };
+}
+
 /**
  * Passport.js Strategy for X (Twitter) account connection via OAuth 2.0 with PKCE.
  * Uses a Redis-backed PKCE store to avoid requiring Express session middleware.
@@ -80,21 +105,16 @@ export class XStrategy extends PassportStrategy(OAuth2Strategy, 'x', true) {
       callbackURL: configService.getOrThrow<string>('TWITTER_CALLBACK_URL'),
       scope: [...OAUTH_SCOPES.X_TWITTER],
       pkce: true,
-      store: pkceStore as unknown as any,
+      store: pkceStore as unknown as NonNullable<StrategyOptionsWithRequest['store']>,
       passReqToCallback: true,
     } as unknown as StrategyOptionsWithRequest);
 
     // Modern Twitter API v2 OAuth 2.0 PKCE requires Basic Auth header without client_secret in the body.
     // Overriding getOAuthAccessToken ensures compliant token exchange without node-oauth body parameter pollution.
-    (this as any)._oauth2.getOAuthAccessToken = async (
+    (this as unknown as StrategyWithOAuth2)._oauth2.getOAuthAccessToken = async (
       code: string,
       params: Record<string, string>,
-      callback: (
-        err: Error | null,
-        accessToken?: string,
-        refreshToken?: string,
-        results?: any,
-      ) => void,
+      callback: TokenExchangeCallback,
     ) => {
       try {
         const bodyParams = new URLSearchParams();
@@ -112,9 +132,12 @@ export class XStrategy extends PassportStrategy(OAuth2Strategy, 'x', true) {
           body: bodyParams.toString(),
         });
 
-        const data = await response.json();
+        const data = (await response.json()) as TwitterTokenResponse & {
+          error?: string;
+          error_description?: string;
+        };
         if (!response.ok) {
-          const errMsg = data?.error_description || data?.error || response.statusText;
+          const errMsg = data.error_description || data.error || response.statusText;
           return callback(
             new Error(`Twitter token exchange failed (${response.status}): ${errMsg}`),
           );

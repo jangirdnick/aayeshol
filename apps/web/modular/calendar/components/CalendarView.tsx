@@ -4,6 +4,9 @@ import * as React from 'react';
 import Link from 'next/link';
 import { AlertCircle, CalendarX2, Loader2, RefreshCw } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { useAuthStore } from '@/modular/account';
+import { getWorkspacePreferences } from '@/modular/settings';
+import { getErrorDescription } from '@/lib/errors';
 import { useCalendarOverviewQuery } from '../hooks/use-calendar';
 import { CalendarDayDialog } from './CalendarDayDialog';
 import { CalendarGrid } from './CalendarGrid';
@@ -11,13 +14,8 @@ import { CalendarHeader } from './CalendarHeader';
 import { CalendarPlatformStatsGrid } from './CalendarPlatformStatsGrid';
 
 export function CalendarView() {
-  const timezone = React.useMemo(() => {
-    try {
-      return Intl.DateTimeFormat().resolvedOptions().timeZone || 'Asia/Kolkata';
-    } catch {
-      return 'Asia/Kolkata';
-    }
-  }, []);
+  const userId = useAuthStore((state) => state.user?.id);
+  const timezone = React.useMemo(() => getWorkspacePreferences(userId).defaultTimezone, [userId]);
 
   const todayDateKey = React.useMemo(
     () =>
@@ -53,7 +51,7 @@ export function CalendarView() {
         <AlertCircle className="size-7 text-destructive" />
         <p className="text-sm font-medium text-foreground">Failed to load publishing calendar</p>
         <p className="text-xs text-destructive max-w-md">
-          {error instanceof Error ? error.message : 'Unable to fetch calendar overview.'}
+          {error ? getErrorDescription(error) : 'Unable to fetch calendar overview.'}
         </p>
         <Button
           type="button"
@@ -70,7 +68,7 @@ export function CalendarView() {
   }
 
   return (
-    <div className="flex flex-col gap-5 p-4 md:p-6">
+    <div className="flex flex-col min-h-full w-full">
       <CalendarHeader
         months={data.months}
         activeMonth={data.activeMonth}
@@ -80,50 +78,52 @@ export function CalendarView() {
         onRefresh={() => void refetch()}
       />
 
-      {data.months.length === 0 ? (
-        <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border/80 bg-card p-12 text-center">
-          <div className="flex size-12 items-center justify-center rounded-xl bg-muted text-muted-foreground">
-            <CalendarX2 className="size-6" />
+      <div className="flex flex-col gap-5 p-4 md:p-6">
+        {data.months.length === 0 ? (
+          <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed border-border/80 bg-card p-12 text-center">
+            <div className="flex size-12 items-center justify-center rounded-xl bg-muted text-muted-foreground">
+              <CalendarX2 className="size-6" />
+            </div>
+            <div className="flex flex-col gap-1 max-w-md">
+              <p className="text-sm font-semibold text-foreground">No posts on your calendar yet</p>
+              <p className="text-xs text-muted-foreground">
+                Save a draft, schedule a post, or publish from AI Studio to populate your publishing
+                calendar.
+              </p>
+            </div>
+            <Link
+              href="/dashboard/ai-studio"
+              className="mt-1 inline-flex h-8 items-center rounded-md bg-primary px-3.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 transition-colors"
+            >
+              Go to AI Studio
+            </Link>
           </div>
-          <div className="flex flex-col gap-1 max-w-md">
-            <p className="text-sm font-semibold text-foreground">No posts on your calendar yet</p>
-            <p className="text-xs text-muted-foreground">
-              Save a draft, schedule a post, or publish from AI Studio to populate your publishing
-              calendar.
-            </p>
-          </div>
-          <Link
-            href="/dashboard/ai-studio"
-            className="mt-1 inline-flex h-8 items-center rounded-md bg-primary px-3.5 text-xs font-medium text-primary-foreground hover:bg-primary/90 transition-colors"
-          >
-            Go to AI Studio
-          </Link>
-        </div>
-      ) : (
-        <>
-          <CalendarGrid
-            activeMonth={data.activeMonth}
-            days={data.days}
-            todayDateKey={todayDateKey}
-            onSelectDate={(dateKey) => setSelectedDate(dateKey)}
-          />
+        ) : (
+          <>
+            <CalendarGrid
+              activeMonth={data.activeMonth}
+              days={data.days}
+              todayDateKey={todayDateKey}
+              onSelectDate={(dateKey) => setSelectedDate(dateKey)}
+            />
 
-          <CalendarPlatformStatsGrid
-            activeMonth={data.activeMonth}
-            allTimeStats={data.platformStatsAllTime}
-            monthStats={data.platformStatsMonth}
-          />
-        </>
-      )}
+            <CalendarPlatformStatsGrid
+              activeMonth={data.activeMonth}
+              allTimeStats={data.platformStatsAllTime}
+              monthStats={data.platformStatsMonth}
+            />
+          </>
+        )}
 
-      <CalendarDayDialog
-        date={selectedDate}
-        timezone={timezone}
-        open={Boolean(selectedDate)}
-        onOpenChange={(isOpen) => {
-          if (!isOpen) setSelectedDate(null);
-        }}
-      />
+        <CalendarDayDialog
+          date={selectedDate}
+          timezone={timezone}
+          open={Boolean(selectedDate)}
+          onOpenChange={(isOpen) => {
+            if (!isOpen) setSelectedDate(null);
+          }}
+        />
+      </div>
     </div>
   );
 }

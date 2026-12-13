@@ -79,7 +79,12 @@ export function CalendarGrid({ activeMonth, days, todayDateKey, onSelectDate }: 
       <div className="grid grid-cols-7 divide-x divide-y divide-border/70">
         {cells.map((cell, index) => {
           if (!cell.dateKey || !cell.dayNumber) {
-            return <div key={`empty-${index}`} className="min-h-24 md:min-h-28 bg-background" />;
+            return (
+              <div
+                key={`empty-${index}`}
+                className="min-h-20 bg-background sm:min-h-24 md:min-h-28"
+              />
+            );
           }
 
           const summary = dayLookup.get(cell.dateKey);
@@ -99,7 +104,7 @@ export function CalendarGrid({ activeMonth, days, todayDateKey, onSelectDate }: 
                   : `${cell.dateKey}: no posts`
               }
               className={cn(
-                'group relative flex flex-col justify-between min-h-24 md:min-h-28 p-2.5 text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                'group relative flex flex-col justify-between min-h-20 sm:min-h-24 md:min-h-28 p-1.5 sm:p-2.5 text-left transition-all duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
                 total > 0
                   ? 'bg-card hover:bg-background hover:ring-1 hover:ring-inset hover:ring-foreground/30 active:scale-[0.985] cursor-pointer'
                   : 'bg-background text-muted-foreground/45 cursor-default',
@@ -122,10 +127,10 @@ export function CalendarGrid({ activeMonth, days, todayDateKey, onSelectDate }: 
                 </span>
 
                 {total > 0 && (
-                  <div className="flex items-center gap-1">
-                    <ArrowUpRight className="size-3 text-muted-foreground opacity-0 -translate-x-1 transition-all duration-150 group-hover:opacity-100 group-hover:translate-x-0" />
-                    <span className="inline-flex items-center gap-1 rounded-full border border-border bg-background px-2 py-0.5 text-[10px] font-semibold text-foreground transition-transform duration-150 group-hover:scale-105">
-                      <Bookmark className="size-2.5 fill-current text-foreground transition-transform duration-150 group-hover:scale-110" />
+                  <div className="flex items-center gap-0.5 sm:gap-1">
+                    <ArrowUpRight className="hidden size-3 text-muted-foreground opacity-0 -translate-x-1 transition-all duration-150 group-hover:opacity-100 group-hover:translate-x-0 sm:block" />
+                    <span className="inline-flex items-center gap-0.5 rounded-full border border-border bg-background px-1 py-0.5 text-[9px] font-semibold text-foreground transition-transform duration-150 group-hover:scale-105 sm:gap-1 sm:px-2 sm:text-[10px]">
+                      <Bookmark className="hidden size-2.5 fill-current text-foreground transition-transform duration-150 group-hover:scale-110 sm:block" />
                       <span>{total}</span>
                     </span>
                   </div>
@@ -134,7 +139,7 @@ export function CalendarGrid({ activeMonth, days, todayDateKey, onSelectDate }: 
 
               {/* Bottom Row: Status Bookmark Pills & Counts */}
               {activeStatuses.length > 0 && summary && (
-                <div className="flex flex-wrap gap-1 pt-2 w-full">
+                <div className="hidden flex-wrap gap-1 pt-2 w-full sm:flex">
                   {activeStatuses.map((status) => {
                     const meta = STATUS_META[status];
                     const count = summary.counts[status];

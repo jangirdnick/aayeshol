@@ -51,50 +51,40 @@ export default function PrivacyPolicyPage() {
   const effectiveDate = 'October 24, 2026';
 
   return (
-    <div className="relative min-h-screen bg-background text-foreground antialiased selection:bg-foreground selection:text-background">
-      {/* Subtle atmospheric glow & grid (Vercel / Perplexity classic finish) */}
-      <div
-        className="pointer-events-none absolute inset-x-0 top-0 h-[500px] bg-[radial-gradient(ellipse_60%_50%_at_50%_-10%,rgba(120,119,198,0.1),transparent)] dark:bg-[radial-gradient(ellipse_60%_50%_at_50%_-10%,rgba(120,119,198,0.06),transparent)]"
-        aria-hidden="true"
-      />
-      <div
-        className="pointer-events-none absolute inset-0 bg-[linear-gradient(to_right,#80808008_1px,transparent_1px),linear-gradient(to_bottom,#80808008_1px,transparent_1px)] bg-[size:32px_32px]"
-        aria-hidden="true"
-      />
-
+    <div className="min-h-screen bg-background text-foreground antialiased selection:bg-foreground selection:text-background">
       <LegalNavbar />
 
-      <main className="relative mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-10 sm:py-14">
+      <main className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-8 sm:py-12">
         {/* Page Header */}
-        <header className="mb-12 border-b border-border/50 pb-8">
+        <header className="mb-10 border-b border-border/80 pb-6">
           <div className="flex flex-wrap items-center gap-2 mb-3">
             <Badge
               variant="outline"
-              className="gap-1.5 rounded-full border-emerald-500/30 bg-emerald-500/10 px-3 py-0.5 text-xs font-medium text-emerald-500"
+              className="gap-1.5 rounded-full border-emerald-600/30 dark:border-emerald-500/30 bg-emerald-500/10 px-3 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-400"
             >
               <CheckCircle2 className="size-3.5" />
               <span>Verified Compliance Standards</span>
             </Badge>
             <Badge
               variant="outline"
-              className="rounded-full border-border/50 bg-muted/20 px-3 py-0.5 font-mono text-xs text-muted-foreground"
+              className="rounded-full border-border/70 bg-muted/30 px-3 py-0.5 font-mono text-xs text-muted-foreground"
             >
               Document Ref: AY-PRIV-2026
             </Badge>
             <Badge
               variant="outline"
-              className="gap-1 rounded-full border-border/50 bg-muted/20 px-2.5 py-0.5 text-[11px] text-muted-foreground"
+              className="gap-1 rounded-full border-border/70 bg-muted/30 px-2.5 py-0.5 text-[11px] text-muted-foreground"
             >
               <Clock className="size-3" />
               <span>7 min read</span>
             </Badge>
           </div>
 
-          <h1 className="font-heading text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-foreground">
+          <h1 className="font-heading text-2xl sm:text-3xl font-semibold tracking-tight text-foreground">
             Privacy Policy &amp; Data Protection Practices
           </h1>
 
-          <p className="mt-4 text-base sm:text-lg text-muted-foreground leading-relaxed max-w-3xl">
+          <p className="mt-3 text-sm sm:text-base text-muted-foreground leading-relaxed max-w-3xl">
             Aayeshol v2 is designed with privacy-first engineering. This document clearly
             articulates how we ingest, process, store, encrypt, and delete information when you
             authenticate, schedule, and automate multi-platform publications across Meta (Instagram,
@@ -115,7 +105,7 @@ export default function PrivacyPolicyPage() {
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-10">
           {/* Sticky Left Sidebar: Table of Contents */}
           <aside className="hidden lg:block lg:col-span-4 xl:col-span-3 print:hidden">
-            <div className="sticky top-24 rounded-lg border border-border/60 bg-card p-4">
+            <div className="sticky top-20 rounded-xl border border-border/80 bg-card p-4">
               <TableOfContents items={TOC_ITEMS} title="Policy Sections" />
 
               <div className="mt-6 border-t border-border/50 pt-4 space-y-3">

@@ -63,3 +63,61 @@ export interface SocialPostSummary {
   createdAt: string;
   updatedAt: string;
 }
+
+export interface DashboardDailyActivityPoint {
+  date: string;
+  published: number;
+  scheduled: number;
+  publishing: number;
+  draft: number;
+  failed: number;
+}
+
+export interface DashboardHeatmapDay {
+  date: string;
+  count: number;
+  published: number;
+  scheduled: number;
+  publishing: number;
+  draft: number;
+  failed: number;
+  peakHour: number | null;
+}
+
+export interface DashboardHourlyBucket {
+  hour: number;
+  count: number;
+}
+
+export interface DashboardPlatformBreakdown {
+  platform: AITargetPlatform;
+  published: number;
+  scheduled: number;
+  publishing: number;
+  draft: number;
+  failed: number;
+  total: number;
+}
+
+export interface DashboardSummaryResponse {
+  rangeDays: number;
+  timezone: string;
+  totals: {
+    published: number;
+    scheduled: number;
+    publishing: number;
+    draft: number;
+    failed: number;
+    upcoming24h: number;
+  };
+  dailyActivity: DashboardDailyActivityPoint[];
+  heatmapDays: DashboardHeatmapDay[];
+  hourlyActivity: DashboardHourlyBucket[];
+  peakWindow: {
+    dayLabel: string | null;
+    hour: number | null;
+    count: number;
+  };
+  platformBreakdown: DashboardPlatformBreakdown[];
+  recentPosts: SocialPostSummary[];
+}

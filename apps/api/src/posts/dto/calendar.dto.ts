@@ -30,6 +30,19 @@ export class CalendarOverviewQueryDto {
   timezone?: string;
 }
 
+export class DashboardSummaryQueryDto {
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @IsIn([7, 14, 30])
+  days?: 7 | 14 | 30;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  timezone?: string;
+}
+
 export class CalendarDayQueryDto {
   @IsString()
   @Matches(/^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/, {

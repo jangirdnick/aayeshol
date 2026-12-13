@@ -13,6 +13,11 @@ import type {
   CalendarDaySummary,
   CalendarOverviewResponse,
   CalendarStatusCounts,
+  DashboardDailyActivityPoint,
+  DashboardHeatmapDay,
+  DashboardHourlyBucket,
+  DashboardPlatformBreakdown,
+  DashboardSummaryResponse,
   PlatformCalendarStats,
   PostThreadDetailResponse,
   PublishItemResult,
@@ -36,6 +41,7 @@ import type { PublishPostsDto } from './dto/publish.dto.js';
 import type {
   CalendarDayQueryDto,
   CalendarOverviewQueryDto,
+  DashboardSummaryQueryDto,
   UpdatePostDto,
 } from './dto/calendar.dto.js';
 import { InstagramPublisherService } from './publishers/instagram.publisher.js';
@@ -876,6 +882,220 @@ export class PostsService {
       id: postId,
       deleted: true,
       cancelled: existing.status === PostStatus.SCHEDULED,
+    };
+  }
+
+  private getHourAndWeekdayInTimezone(date: Date, tz: string): { hour: number; weekday: string } {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: tz,
+      hour: '2-digit',
+      hour12: false,
+      weekday: 'short',
+    }).formatToParts(date);
+
+    const hourPart = parts.find((p) => p.type === 'hour')?.value ?? '0';
+    const weekdayPart = parts.find((p) => p.type === 'weekday')?.value ?? 'Mon';
+    const hourNum = Number.parseInt(hourPart, 10) % 24;
+    return { hour: Number.isNaN(hourNum) ? 0 : hourNum, weekday: weekdayPart };
+  }
+
+  /**
+   * Returns real-time dashboard analytics, 5-status totals, 12-month heatmap + hourly peaks,
+   * platform breakdown, and recent posts for the authenticated user.
+   */
+  async getDashboardSummary(
+    userId: string,
+    query: DashboardSummaryQueryDto,
+  ): Promise<DashboardSummaryResponse> {
+    const rangeDays = query.days ?? 14;
+    const tz = this.resolveSafeTimezone(query.timezone);
+    const now = Date.now();
+    const next24h = now + 24 * 60 * 60 * 1000;
+
+    // Build chronological YYYY-MM-DD buckets ending today in the user's timezone
+    const bucketMap = new Map<string, DashboardDailyActivityPoint>();
+    for (let offset = rangeDays - 1; offset >= 0; offset--) {
+      const dateStr = this.formatDateInTimezone(new Date(now - offset * 86_400_000), tz);
+      if (!bucketMap.has(dateStr)) {
+        bucketMap.set(dateStr, {
+          date: dateStr,
+          published: 0,
+          scheduled: 0,
+          publishing: 0,
+          draft: 0,
+          failed: 0,
+        });
+      }
+    }
+
+    const rows = await this.prisma.socialPost.findMany({
+      where: { userId },
+      orderBy: [{ updatedAt: 'desc' }],
+    });
+
+    // Extend 12-month heatmap end to include future scheduled posts (e.g. 2027), capped at +365d ahead
+    const maxFutureCap = now + 365 * 86_400_000;
+    let heatmapEnd = now;
+    for (const row of rows) {
+      const t = (row.publishAt ?? row.createdAt).getTime();
+      if (t > heatmapEnd && t <= maxFutureCap) {
+        heatmapEnd = t;
+      }
+    }
+
+    // Build 365-day (12-month) heatmap buckets ending at heatmapEnd
+    const heatmapMap = new Map<string, DashboardHeatmapDay>();
+    const dayHourCounts = new Map<string, Map<number, number>>();
+    for (let offset = 364; offset >= 0; offset--) {
+      const dateStr = this.formatDateInTimezone(new Date(heatmapEnd - offset * 86_400_000), tz);
+      if (!heatmapMap.has(dateStr)) {
+        heatmapMap.set(dateStr, {
+          date: dateStr,
+          count: 0,
+          published: 0,
+          scheduled: 0,
+          publishing: 0,
+          draft: 0,
+          failed: 0,
+          peakHour: null,
+        });
+      }
+    }
+
+    const hourlyCounts = Array.from({ length: 24 }, (_, hour): DashboardHourlyBucket => ({
+      hour,
+      count: 0,
+    }));
+    const slotCounts = new Map<string, { dayLabel: string; hour: number; count: number }>();
+
+    const platformMap = new Map<AITargetPlatform, DashboardPlatformBreakdown>();
+    const orderedPlatforms: AITargetPlatform[] = ['linkedin', 'instagram', 'youtube', 'twitter'];
+    for (const p of orderedPlatforms) {
+      platformMap.set(p, {
+        platform: p,
+        published: 0,
+        scheduled: 0,
+        publishing: 0,
+        draft: 0,
+        failed: 0,
+        total: 0,
+      });
+    }
+
+    const totals = {
+      published: 0,
+      scheduled: 0,
+      publishing: 0,
+      draft: 0,
+      failed: 0,
+      upcoming24h: 0,
+    };
+
+    for (const row of rows) {
+      const aiPlatform = PRISMA_TO_AI_PLATFORM[row.platform];
+      const platformEntry = aiPlatform ? platformMap.get(aiPlatform) : undefined;
+
+      if (row.status === PostStatus.PUBLISHED) {
+        totals.published += 1;
+        if (platformEntry) platformEntry.published += 1;
+      } else if (row.status === PostStatus.SCHEDULED) {
+        totals.scheduled += 1;
+        if (platformEntry) platformEntry.scheduled += 1;
+        const pubTime = row.publishAt?.getTime();
+        if (pubTime && pubTime >= now && pubTime <= next24h) {
+          totals.upcoming24h += 1;
+        }
+      } else if (row.status === PostStatus.PUBLISHING) {
+        totals.publishing += 1;
+        if (platformEntry) platformEntry.publishing += 1;
+      } else if (row.status === PostStatus.DRAFT) {
+        totals.draft += 1;
+        if (platformEntry) platformEntry.draft += 1;
+      } else if (row.status === PostStatus.FAILED) {
+        totals.failed += 1;
+        if (platformEntry) platformEntry.failed += 1;
+      }
+
+      if (platformEntry) {
+        platformEntry.total += 1;
+      }
+
+      const effectiveDate = row.publishAt ?? row.createdAt;
+      const dateKey = this.formatDateInTimezone(effectiveDate, tz);
+      const { hour, weekday } = this.getHourAndWeekdayInTimezone(effectiveDate, tz);
+
+      const bucket = bucketMap.get(dateKey);
+      if (bucket) {
+        if (row.status === PostStatus.PUBLISHED) bucket.published += 1;
+        else if (row.status === PostStatus.SCHEDULED) bucket.scheduled += 1;
+        else if (row.status === PostStatus.PUBLISHING) bucket.publishing += 1;
+        else if (row.status === PostStatus.DRAFT) bucket.draft += 1;
+        else if (row.status === PostStatus.FAILED) bucket.failed += 1;
+      }
+
+      const heatDay = heatmapMap.get(dateKey);
+      if (heatDay) {
+        heatDay.count += 1;
+        if (row.status === PostStatus.PUBLISHED) heatDay.published += 1;
+        else if (row.status === PostStatus.SCHEDULED) heatDay.scheduled += 1;
+        else if (row.status === PostStatus.PUBLISHING) heatDay.publishing += 1;
+        else if (row.status === PostStatus.DRAFT) heatDay.draft += 1;
+        else if (row.status === PostStatus.FAILED) heatDay.failed += 1;
+
+        let hourMap = dayHourCounts.get(dateKey);
+        if (!hourMap) {
+          hourMap = new Map<number, number>();
+          dayHourCounts.set(dateKey, hourMap);
+        }
+        hourMap.set(hour, (hourMap.get(hour) ?? 0) + 1);
+
+        hourlyCounts[hour].count += 1;
+        const slotKey = `${weekday}-${hour}`;
+        const existingSlot = slotCounts.get(slotKey);
+        if (existingSlot) {
+          existingSlot.count += 1;
+        } else {
+          slotCounts.set(slotKey, { dayLabel: weekday, hour, count: 1 });
+        }
+      }
+    }
+
+    for (const [dateKey, heatDay] of heatmapMap.entries()) {
+      const hourMap = dayHourCounts.get(dateKey);
+      if (hourMap) {
+        let bestHour: number | null = null;
+        let bestCount = 0;
+        for (const [h, c] of hourMap.entries()) {
+          if (c > bestCount) {
+            bestCount = c;
+            bestHour = h;
+          }
+        }
+        heatDay.peakHour = bestHour;
+      }
+    }
+
+    let peakWindow: { dayLabel: string | null; hour: number | null; count: number } = {
+      dayLabel: null,
+      hour: null,
+      count: 0,
+    };
+    for (const slot of slotCounts.values()) {
+      if (slot.count > peakWindow.count) {
+        peakWindow = slot;
+      }
+    }
+
+    return {
+      rangeDays,
+      timezone: tz,
+      totals,
+      dailyActivity: Array.from(bucketMap.values()),
+      heatmapDays: Array.from(heatmapMap.values()),
+      hourlyActivity: hourlyCounts,
+      peakWindow,
+      platformBreakdown: orderedPlatforms.map((p) => platformMap.get(p)!),
+      recentPosts: rows.slice(0, 6).map((row) => this.toSummary(row)),
     };
   }
 }

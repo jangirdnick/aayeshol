@@ -14,6 +14,29 @@ export interface SafeUser {
   updatedAt: Date | string;
 }
 
+export interface UpdateProfilePayload {
+  name: string;
+  lastName?: string;
+}
+
+/**
+ * Expected request body for DELETE /auth/account.
+ * Requires the account password plus an explicit `DELETE` confirmation.
+ */
+export interface DeleteAccountPayload {
+  password: string;
+  confirmation: 'DELETE';
+}
+
+export interface UserSessionSummary {
+  id: string;
+  ipAddress: string | null;
+  userAgent: string | null;
+  createdAt: string;
+  expiresAt: string;
+  isCurrent: boolean;
+}
+
 /**
  * Expected request body for POST /auth/register
  */

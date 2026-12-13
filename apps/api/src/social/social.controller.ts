@@ -129,7 +129,7 @@ export class SocialController {
   @UseGuards(XOAuthGuard)
   @Get('x')
   async initiateX(): Promise<void> {
-    // Handled by Passport redirect in XOAuthGuard
+    // Handled by Passport redirect in XOAuthGuard (gated by ENABLE_X_INTEGRATION)
   }
 
   /**

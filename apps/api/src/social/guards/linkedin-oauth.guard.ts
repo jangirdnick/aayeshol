@@ -56,10 +56,10 @@ export class LinkedinCallbackGuard extends AuthGuard('linkedin') {
     super();
   }
 
-  override handleRequest<TUser = any>(
-    err: any,
-    user: any,
-    info: any,
+  override handleRequest<TUser = AuthenticatedUser>(
+    err: Error | null,
+    user: TUser | false | null | undefined,
+    info: unknown,
     context: ExecutionContext,
   ): TUser {
     if (err || !user) {
