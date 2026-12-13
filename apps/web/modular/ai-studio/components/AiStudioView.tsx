@@ -13,7 +13,10 @@ import {
 import { useAuthStore } from '@/modular/account';
 import { getWorkspacePreferences } from '@/modular/settings';
 import { useSocialAccountsQuery } from '@/modular/integrations';
-import { parseAiStudioDriveParams } from '@/modular/drive/utils/ai-studio-link.util';
+import {
+  parseAiStudioDriveParams,
+  parseAiStudioDrivePlatform,
+} from '@/modular/drive/utils/ai-studio-link.util';
 import { stripHtmlToText } from '@/components/ui/rich-text-editor';
 import { parseStudioApiError, type StudioApiError } from '../utils/ai-studio-error.util';
 import {
@@ -192,7 +195,12 @@ export function AiStudioView() {
     const item = parseAiStudioDriveParams(searchParams);
     if (!item) return;
 
-    const target = selectedPlatforms[0] ?? connectedPlatforms[0] ?? 'linkedin';
+    // Explicit platform picked in Assets wins; otherwise first selected/connected.
+    const target =
+      parseAiStudioDrivePlatform(searchParams) ??
+      selectedPlatforms[0] ??
+      connectedPlatforms[0] ??
+      'linkedin';
     const isConnected = connectedPlatforms.includes(target);
 
     setPlatformPosts((prev) => {
@@ -223,7 +231,7 @@ export function AiStudioView() {
     } else {
       setFormError({
         target: 'workspace',
-        message: `Attached ${item.name}. Connect LinkedIn in Integrations to publish this media.`,
+        message: `Attached ${item.name}. Connect ${PLATFORM_POST_RULES[target].label} in Integrations to publish this media.`,
       });
     }
 
@@ -236,6 +244,7 @@ export function AiStudioView() {
       'driveFileCategory',
       'driveFileSize',
       'driveFileHasThumbnail',
+      'driveFilePlatform',
     ]) {
       nextParams.delete(key);
     }
