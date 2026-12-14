@@ -137,6 +137,18 @@ export function CalendarGrid({ activeMonth, days, todayDateKey, onSelectDate }: 
                 )}
               </div>
 
+              {/* Mobile: compact status dots (pills below are sm+) */}
+              {activeStatuses.length > 0 && summary && (
+                <span className="flex items-center gap-1 pt-1 sm:hidden" aria-hidden="true">
+                  {activeStatuses.map((status) => (
+                    <span
+                      key={status}
+                      className={cn('size-1.5 rounded-full', STATUS_META[status].dotClass)}
+                    />
+                  ))}
+                </span>
+              )}
+
               {/* Bottom Row: Status Bookmark Pills & Counts */}
               {activeStatuses.length > 0 && summary && (
                 <div className="hidden flex-wrap gap-1 pt-2 w-full sm:flex">

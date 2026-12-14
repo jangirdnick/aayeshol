@@ -1,13 +1,20 @@
 'use client';
 
 import * as React from 'react';
-import { HardDrive, Link as LinkIcon, Plus, Wand2, X } from 'lucide-react';
+import { BookmarkPlus, HardDrive, Link as LinkIcon, Plus, Trash2, Wand2, X } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Input } from '@/components/ui/input';
 import { DriveAttachmentStrip, DriveMediaPickerDialog, type DriveMediaItem } from '@/modular/drive';
 import type { ToneDnaInput } from '../types';
+import {
+  deleteTonePreset,
+  listTonePresets,
+  saveTonePreset,
+  MAX_TONE_PRESETS,
+  type ToneDnaPreset,
+} from '../utils/tone-presets.util';
 
 interface ToneDnaCardProps {
   toneDna: ToneDnaInput;
@@ -15,6 +22,7 @@ interface ToneDnaCardProps {
   driveFiles: DriveMediaItem[];
   onDriveFilesChange: (files: DriveMediaItem[]) => void;
   isGenerating: boolean;
+  userId?: string | null;
 }
 
 export function ToneDnaCard({
@@ -23,10 +31,49 @@ export function ToneDnaCard({
   driveFiles,
   onDriveFilesChange,
   isGenerating,
+  userId,
 }: ToneDnaCardProps) {
   const [toneTab, setToneTab] = React.useState<'sample' | 'drive' | 'urls'>('sample');
   const [urlInput, setUrlInput] = React.useState('');
   const [isDrivePickerOpen, setIsDrivePickerOpen] = React.useState(false);
+  const [isNamingPreset, setIsNamingPreset] = React.useState(false);
+  const [presetName, setPresetName] = React.useState('');
+  const [presets, setPresets] = React.useState<ToneDnaPreset[]>(() => listTonePresets(userId));
+  React.useEffect(() => {
+    setPresets(listTonePresets(userId));
+  }, [userId]);
+
+  const handleStartSavePreset = () => {
+    const hasSignals =
+      sampleText.trim().length > 0 || driveFiles.length > 0 || referenceUrls.length > 0;
+    if (!hasSignals) return;
+    setPresetName('');
+    setIsNamingPreset(true);
+  };
+
+  const handleSavePreset = () => {
+    if (!userId) return;
+    const name = presetName.trim();
+    if (!name) return;
+    setPresets(saveTonePreset(userId, name, toneDna, driveFiles));
+    setPresetName('');
+    setIsNamingPreset(false);
+  };
+
+  const handleCancelSavePreset = () => {
+    setPresetName('');
+    setIsNamingPreset(false);
+  };
+
+  const handleApplyPreset = (preset: ToneDnaPreset) => {
+    onToneDnaChange(preset.toneDna);
+    onDriveFilesChange(preset.driveFiles);
+  };
+
+  const handleDeletePreset = (presetId: string) => {
+    if (!userId) return;
+    setPresets(deleteTonePreset(userId, presetId));
+  };
 
   const referenceUrls = toneDna.reference_urls ?? [];
   const sampleText = toneDna.sample_text ?? '';
@@ -114,6 +161,87 @@ export function ToneDnaCard({
         </CardHeader>
 
         <CardContent className="pt-4">
+          {userId && (
+            <div className="mb-3 flex flex-wrap items-center gap-1.5">
+              <span className="text-[11px] font-medium text-muted-foreground">
+                Presets ({presets.length}/{MAX_TONE_PRESETS})
+              </span>
+              {presets.map((preset) => (
+                <span
+                  key={preset.id}
+                  className="inline-flex items-center gap-1 rounded-full border border-border bg-background py-0.5 pl-2.5 pr-1 text-[11px]"
+                >
+                  <button
+                    type="button"
+                    onClick={() => handleApplyPreset(preset)}
+                    disabled={isGenerating}
+                    title={`Apply "${preset.name}" tone`}
+                    className="cursor-pointer font-medium text-foreground hover:underline disabled:opacity-50"
+                  >
+                    {preset.name}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleDeletePreset(preset.id)}
+                    aria-label={`Delete preset ${preset.name}`}
+                    className="cursor-pointer rounded-full p-0.5 text-muted-foreground hover:text-destructive"
+                  >
+                    <Trash2 className="size-3" />
+                  </button>
+                </span>
+              ))}
+              {isNamingPreset ? (
+                <span className="inline-flex items-center gap-1">
+                  <Input
+                    value={presetName}
+                    onChange={(e) => setPresetName(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        handleSavePreset();
+                      } else if (e.key === 'Escape') {
+                        handleCancelSavePreset();
+                      }
+                    }}
+                    maxLength={40}
+                    autoFocus
+                    aria-label="Tone DNA preset name"
+                    placeholder="Preset name"
+                    className="h-6 w-32 text-[11px]"
+                  />
+                  <Button
+                    type="button"
+                    size="sm"
+                    disabled={!presetName.trim()}
+                    onClick={handleSavePreset}
+                    className="h-6 px-2 text-[11px] cursor-pointer"
+                  >
+                    Save
+                  </Button>
+                  <button
+                    type="button"
+                    onClick={handleCancelSavePreset}
+                    aria-label="Cancel preset naming"
+                    className="cursor-pointer rounded-full p-0.5 text-muted-foreground hover:text-foreground"
+                  >
+                    <X className="size-3" />
+                  </button>
+                </span>
+              ) : (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isGenerating || activeToneSignalsCount === 0}
+                  onClick={handleStartSavePreset}
+                  className="h-6 px-2 text-[11px] gap-1 cursor-pointer"
+                >
+                  <BookmarkPlus className="size-3" />
+                  Save current tone
+                </Button>
+              )}
+            </div>
+          )}
           {toneTab === 'sample' && (
             <textarea
               value={sampleText}

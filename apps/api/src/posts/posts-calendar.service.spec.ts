@@ -98,6 +98,59 @@ describe('PostsService Calendar & Single-Post APIs', () => {
     ]);
   });
 
+  it('buckets a Jan 1 2027 IST post into 2027-01 (not 2026-12) when timezone is Asia/Kolkata', async () => {
+    // 2026-12-31T19:00Z == 2027-01-01 00:30 IST — the classic year-boundary
+    // case where a UTC-based bucket wrongly shows the post in December 2026.
+    prisma.socialPost.findMany.mockResolvedValueOnce([
+      {
+        id: 'ny',
+        platform: 'LINKEDIN',
+        status: 'SCHEDULED',
+        publishAt: new Date('2026-12-31T19:00:00.000Z'),
+        createdAt: new Date('2026-12-20T10:00:00.000Z'),
+      },
+    ]);
+
+    const res = await service.getCalendarOverview('user-1', { timezone: 'Asia/Kolkata' });
+
+    expect(res.months).toEqual(['2027-01']);
+    expect(res.activeMonth).toBe('2027-01');
+    expect(res.earliestDate).toBe('2027-01-01');
+    expect(res.latestDate).toBe('2027-01-01');
+    expect(res.days).toEqual([
+      {
+        date: '2027-01-01',
+        counts: { DRAFT: 0, SCHEDULED: 1, PUBLISHING: 0, PUBLISHED: 0, FAILED: 0, total: 1 },
+      },
+    ]);
+  });
+
+  it('defaults to the nearest upcoming month when the current month has no posts', async () => {
+    const now = new Date();
+    const monthAt = (offset: number) => {
+      const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + offset, 15, 12));
+      return { key: d.toISOString().slice(0, 7), date: d };
+    };
+    const past = monthAt(-1);
+    const nearest = monthAt(2);
+    const furthest = monthAt(5);
+
+    prisma.socialPost.findMany.mockResolvedValueOnce(
+      [past, nearest, furthest].map((m, i) => ({
+        id: `p${i}`,
+        platform: 'LINKEDIN',
+        status: 'SCHEDULED',
+        publishAt: m.date,
+        createdAt: m.date,
+      })),
+    );
+
+    const res = await service.getCalendarOverview('user-1', { timezone: 'UTC' });
+
+    expect(res.months).toEqual([past.key, nearest.key, furthest.key].sort());
+    expect(res.activeMonth).toBe(nearest.key);
+  });
+
   it('returns paginated posts with nextCursor and hasMore for calendar day popup', async () => {
     const baseDate = new Date('2026-12-11T12:00:00.000Z');
     prisma.socialPost.findMany.mockResolvedValueOnce([

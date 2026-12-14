@@ -100,15 +100,19 @@ describe('AuthService.getSessions', () => {
 describe('AuthService.deleteAccount', () => {
   const passwordHash = bcrypt.hashSync('correct-password', 4);
 
-  function createDeleteService(options?: { passwordHash?: string }) {
+  function createDeleteService(options?: { passwordHash?: string; mailError?: Error }) {
     const accountFindUnique = vi.fn().mockResolvedValue({
       password: options?.passwordHash ?? passwordHash,
+      user: { email: 'deleted@example.com', name: 'Deleted User' },
     });
     const sessionFindMany = vi
       .fn()
       .mockResolvedValue([{ id: 'session-current' }, { id: 'session-other' }]);
     const userDelete = vi.fn().mockResolvedValue({ id: 'user-1' });
     const redisDel = vi.fn().mockResolvedValue(undefined);
+    const sendEmail = options?.mailError
+      ? vi.fn().mockRejectedValue(options.mailError)
+      : vi.fn().mockResolvedValue({ id: 'email-1' });
     const clearRefreshCookie = vi.fn();
     const handleError = vi.fn((_logger: unknown, _operation: string, error: unknown): never => {
       throw error;
@@ -129,7 +133,7 @@ describe('AuthService.deleteAccount', () => {
     const service = new AuthService(
       prisma,
       { del: redisDel } as unknown as RedisService,
-      {} as unknown as MailService,
+      { sendEmail } as unknown as MailService,
       {} as unknown as ConfigService,
       helper,
     );
@@ -141,11 +145,12 @@ describe('AuthService.deleteAccount', () => {
       userDelete,
       redisDel,
       clearRefreshCookie,
+      sendEmail,
     };
   }
 
-  it('verifies the password, deletes the user, evicts session caches, and clears the cookie', async () => {
-    const { service, accountFindUnique, userDelete, redisDel, clearRefreshCookie } =
+  it('verifies the password, deletes the user, evicts session caches, clears the cookie, and emails the deleted address', async () => {
+    const { service, accountFindUnique, userDelete, redisDel, clearRefreshCookie, sendEmail } =
       createDeleteService();
     const res = {} as never;
 
@@ -158,7 +163,7 @@ describe('AuthService.deleteAccount', () => {
 
     expect(accountFindUnique).toHaveBeenCalledWith({
       where: { userId: 'user-1' },
-      select: { password: true },
+      select: { password: true, user: { select: { email: true, name: true } } },
     });
     expect(userDelete).toHaveBeenCalledWith({ where: { id: 'user-1' } });
     expect(redisDel).toHaveBeenCalledTimes(2);
@@ -166,10 +171,38 @@ describe('AuthService.deleteAccount', () => {
     expect(redisDel).toHaveBeenCalledWith('auth:session:session-other', user);
     expect(clearRefreshCookie).toHaveBeenCalledWith(res);
     expect(result).toEqual({ success: true, message: 'Account permanently deleted', data: null });
+
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+    expect(sendEmail).toHaveBeenCalledWith(
+      'deleted@example.com',
+      'Your Aayeshol account has been deleted',
+      expect.stringContaining('permanently deleted') as string,
+      undefined,
+      user,
+    );
+  });
+
+  it('still completes deletion when the confirmation email fails (non-blocking)', async () => {
+    const { service, userDelete, sendEmail } = createDeleteService({
+      mailError: new Error('Resend unavailable'),
+    });
+
+    const result = await service.deleteAccount(
+      user,
+      { password: 'correct-password', confirmation: 'DELETE' },
+      {} as never,
+      user,
+    );
+
+    // Flush the fire-and-forget rejection handler.
+    await Promise.resolve();
+    expect(userDelete).toHaveBeenCalledTimes(1);
+    expect(sendEmail).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({ success: true, message: 'Account permanently deleted', data: null });
   });
 
   it('rejects an incorrect password without deleting anything', async () => {
-    const { service, userDelete, redisDel, clearRefreshCookie } = createDeleteService();
+    const { service, userDelete, redisDel, clearRefreshCookie, sendEmail } = createDeleteService();
     const res = {} as never;
 
     await expect(
@@ -184,6 +217,7 @@ describe('AuthService.deleteAccount', () => {
     expect(userDelete).not.toHaveBeenCalled();
     expect(redisDel).not.toHaveBeenCalled();
     expect(clearRefreshCookie).not.toHaveBeenCalled();
+    expect(sendEmail).not.toHaveBeenCalled();
   });
 
   it('throws not found when the account row is missing', async () => {

@@ -172,6 +172,11 @@ export class PostsService {
       threadOrder: row.threadOrder,
       createdAt: row.createdAt.toISOString(),
       updatedAt: row.updatedAt.toISOString(),
+      likesCount: row.likesCount ?? null,
+      commentsCount: row.commentsCount ?? null,
+      sharesCount: row.sharesCount ?? null,
+      viewCount: row.viewCount ?? null,
+      analyticsSyncedAt: row.analyticsSyncedAt ? row.analyticsSyncedAt.toISOString() : null,
     };
   }
 
@@ -553,13 +558,19 @@ export class PostsService {
   }
 
   private formatDateInTimezone(date: Date, timeZone: string): string {
-    // en-CA produces YYYY-MM-DD deterministically
-    return new Intl.DateTimeFormat('en-CA', {
+    // Deterministic YYYY-MM-DD via formatToParts. (Locale string formatting
+    // such as en-CA is NOT guaranteed to yield ISO order in every ICU build,
+    // which silently corrupted calendar month/day keys in production.)
+    const parts = new Intl.DateTimeFormat('en-US', {
       timeZone,
       year: 'numeric',
       month: '2-digit',
       day: '2-digit',
-    }).format(date);
+    }).formatToParts(date);
+    const year = parts.find((part) => part.type === 'year')?.value ?? '0000';
+    const month = parts.find((part) => part.type === 'month')?.value ?? '01';
+    const day = parts.find((part) => part.type === 'day')?.value ?? '01';
+    return `${year}-${month}-${day}`;
   }
 
   private createEmptyStatusCounts(): CalendarStatusCounts {
@@ -659,7 +670,11 @@ export class PostsService {
 
     const months = Array.from(monthSet).sort();
     const currentMonth = this.formatDateInTimezone(new Date(), tz).slice(0, 7);
-    const defaultActive = months.includes(currentMonth) ? currentMonth : months[months.length - 1];
+    // Default to the current month; if it has no posts, snap to the nearest
+    // upcoming month (or the latest past month) instead of jumping to the
+    // furthest future month in the list.
+    const nearestMonth = months.find((m) => m >= currentMonth) ?? months[months.length - 1];
+    const defaultActive = months.includes(currentMonth) ? currentMonth : nearestMonth;
     const activeMonth = query.month && months.includes(query.month) ? query.month : defaultActive;
 
     const totals = this.createEmptyStatusCounts();

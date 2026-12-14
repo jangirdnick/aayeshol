@@ -44,15 +44,18 @@ describe('Priority 1 — AuxContextAgent & AuxOutputSchema', () => {
     expect((notesSchema?.required as string[]).length).toBe(4);
   });
 
-  it('configures Priority 1 tiers with OpenRouter Nemotron primary and OpenRouter fallback', () => {
+  it('configures Priority 1 tiers with OpenRouter FIRST model, then Groq, then OpenRouter SECOND (vision) last resort', () => {
     const agent = new AuxContextAgent(configService, ingestionService);
     const tiers = (agent as unknown as { availableTiers: Array<{ id: string; provider: string }> })
       .availableTiers;
 
+    // Mock config has no GOOGLE_GENERATIVE_AI_API_KEY, so the Google tier is skipped.
     expect(tiers.map((t) => t.id)).toEqual([
-      'primary-openrouter-nemotron',
-      'fallback-openrouter-first',
+      'primary-openrouter-first',
+      'groq-lpu',
+      'fallback-openrouter-second',
     ]);
+    expect(tiers.map((t) => t.provider)).toEqual(['openrouter', 'groq', 'openrouter']);
   });
 
   it('executes custom LanguageModel overload cleanly and returns validated AuxOutput', async () => {

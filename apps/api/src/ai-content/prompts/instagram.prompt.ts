@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as path from 'node:path';
 import type { PromptContext } from '../types/ai-content.types.js';
+import { buildAttachedMediaSection } from './media-context.util.js';
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const promptTxtPath = path.join(currentDir, 'templates', 'instagram.prompt.txt');
@@ -19,8 +20,8 @@ export const INSTAGRAM_PROMPT_TEMPLATE: string = (() => {
   }
   return `# PLATFORM PROMPT: INSTAGRAM (VISUAL ENGINEERING & POST CAPTIONS)
 
-You are generating Instagram copy for a software engineer or technical creator.
-Hook in first 125 chars before truncation, 2-3 readable paragraph chunks, clear save/share CTA, and 5-10 developer hashtags at the bottom.`;
+You are generating Instagram copy for a creator in the topic's domain.
+Hook in first 125 chars before truncation, 2-3 readable paragraph chunks, clear save/share CTA, and 5-10 relevant hashtags at the bottom.`;
 })();
 
 /**
@@ -32,6 +33,7 @@ export function buildInstagramPrompt(context: PromptContext): string {
     master_title,
     custom_instructions,
     media_urls,
+    media_analyses,
     tone_dna,
     language = 'english',
   } = context;
@@ -49,18 +51,14 @@ export function buildInstagramPrompt(context: PromptContext): string {
     `- Target Platform: INSTAGRAM`,
     `- Active Voice Archetype: ${toneLabel}`,
     `- Output Language: ${language.toUpperCase()}`,
-    `- Hashtags & Format: First line hook (< 125 chars), 2-3 short paragraph chunks, save/share CTA, followed by 5-10 developer hashtags at the bottom.`,
+    `- Hashtags & Format: First line hook (< 125 chars), 2-3 short paragraph chunks, save/share CTA, followed by 5-10 relevant hashtags at the bottom.`,
   ];
 
   if (master_title) {
     promptSections.push(`- Master Topic / Angle: "${master_title}"`);
   }
 
-  if (media_urls && media_urls.length > 0) {
-    promptSections.push(
-      `- Attached Media URLs (${media_urls.length} media items): Align the caption directly with the attached visual assets.`,
-    );
-  }
+  promptSections.push(buildAttachedMediaSection(media_analyses ?? media_urls));
 
   if (custom_instructions) {
     promptSections.push(

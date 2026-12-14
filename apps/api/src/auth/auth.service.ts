@@ -20,7 +20,10 @@ import {
   hashRefreshToken,
   REFRESH_TOKEN_COOKIE,
 } from './utils/token.util.js';
-import { passwordResetConfirmationTemplate } from '../infrastructure/mail/templates/auth-email.templates.js';
+import {
+  accountDeletedTemplate,
+  passwordResetConfirmationTemplate,
+} from '../infrastructure/mail/templates/auth-email.templates.js';
 import { successResponse } from '../common/response/api-response.js';
 
 import type { RegisterDto } from './dto/register.dto.js';
@@ -960,10 +963,13 @@ export class AuthService {
    *
    * ### Actual Behavior
    * 1. Verifies the supplied password against the stored bcrypt hash.
-   * 2. Collects the user's session IDs so their Redis caches can be evicted.
-   * 3. Deletes the `User` row; PostgreSQL cascades to `Account`, `RefreshToken`,
+   * 2. Captures the user's email/name (the row is gone after deletion, so the
+   *    confirmation notification must be addressed before it is removed).
+   * 3. Collects the user's session IDs so their Redis caches can be evicted.
+   * 4. Deletes the `User` row; PostgreSQL cascades to `Account`, `RefreshToken`,
    *    `Session`, `SocialAccount`, `SocialToken`, and `SocialPost` records.
-   * 4. Clears the refresh-token cookie and every cached session.
+   * 5. Clears the refresh-token cookie and every cached session.
+   * 6. Sends a non-blocking confirmation email to the deleted account's address.
    *
    * @param user - Authenticated user payload from the current JWT.
    * @param dto - Password and explicit `DELETE` confirmation.
@@ -983,7 +989,7 @@ export class AuthService {
     try {
       const account = await this.prisma.account.findUnique({
         where: { userId: user.userId },
-        select: { password: true },
+        select: { password: true, user: { select: { email: true, name: true } } },
       });
 
       if (!account) {
@@ -1008,6 +1014,27 @@ export class AuthService {
       );
 
       this.helper.clearRefreshCookie(res);
+
+      // Confirmation notification to the (now-deleted) account's email.
+      // Non-blocking, mirroring resetPassword: a mail failure must never
+      // resurrect or fail an already-completed permanent deletion.
+      const deletedUserEmail = account.user?.email;
+      if (deletedUserEmail) {
+        this.mail
+          .sendEmail(
+            deletedUserEmail,
+            'Your Aayeshol account has been deleted',
+            accountDeletedTemplate(account.user?.name ?? '', new Date()),
+            undefined,
+            ctx,
+          )
+          .catch((err: Error) => {
+            this.logger.warn(
+              `Failed to send account-deleted confirmation to ${deletedUserEmail}: ${err.message}`,
+            );
+          });
+      }
+
       this.logger.log(`User permanently deleted: ${user.userId}${this.helper.formatContext(ctx)}`);
 
       return successResponse('Account permanently deleted', null);

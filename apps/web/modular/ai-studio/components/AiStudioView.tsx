@@ -3,7 +3,12 @@
 import * as React from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useGenerateAiContentMutation } from '../hooks';
-import { createDraftSchema, useSaveDraftMutation, useUpdateDraftMutation } from '@/modular/drafts';
+import {
+  createDraftSchema,
+  useSaveDraftMutation,
+  useUpdateDraftMutation,
+  type AiStudioContext,
+} from '@/modular/drafts';
 import { publishPostsSchema, usePublishPostsMutation } from '@/modular/posts';
 import {
   useDeletePostMutation,
@@ -13,7 +18,10 @@ import {
 import { useAuthStore } from '@/modular/account';
 import { getWorkspacePreferences } from '@/modular/settings';
 import { useSocialAccountsQuery } from '@/modular/integrations';
-import { parseAiStudioDriveParams } from '@/modular/drive/utils/ai-studio-link.util';
+import {
+  parseAiStudioDriveParams,
+  parseAiStudioDrivePlatform,
+} from '@/modular/drive/utils/ai-studio-link.util';
 import { stripHtmlToText } from '@/components/ui/rich-text-editor';
 import { parseStudioApiError, type StudioApiError } from '../utils/ai-studio-error.util';
 import {
@@ -140,12 +148,12 @@ export function AiStudioView() {
         if (saved) {
           setSelectedPlatforms(saved.selectedPlatforms ?? []);
           setPlatformPosts(saved.platformPosts);
-          setPlatformSchedules(saved.platformSchedules ?? {});
-          setGeneratedTitle(saved.generatedTitle ?? null);
+          setPlatformSchedules(saved.platformSchedules ?? saved.platformSchedulesFull ?? {});
+          setGeneratedTitle(saved.generatedTitle ?? saved.masterTitle ?? null);
           setLanguage(saved.language ?? prefs.defaultLanguage);
           setCustomInstructions(saved.customInstructions ?? '');
           setToneDna(saved.toneDna ?? {});
-          setToneDnaDriveFiles(saved.toneDnaDriveFiles ?? []);
+          setToneDnaDriveFiles(saved.toneDnaDriveFilesFull ?? saved.toneDnaDriveFiles ?? []);
           setEditingContext(saved.editingContext ?? null);
         } else {
           setLanguage(prefs.defaultLanguage);
@@ -167,6 +175,10 @@ export function AiStudioView() {
       toneDna,
       toneDnaDriveFiles,
       editingContext,
+      // New fields for full AI Studio state persistence (T0)
+      masterTitle: generatedTitle,
+      platformSchedulesFull: platformSchedules,
+      toneDnaDriveFilesFull: toneDnaDriveFiles,
     });
   }, [
     userId,
@@ -192,7 +204,12 @@ export function AiStudioView() {
     const item = parseAiStudioDriveParams(searchParams);
     if (!item) return;
 
-    const target = selectedPlatforms[0] ?? connectedPlatforms[0] ?? 'linkedin';
+    // Explicit platform picked in Assets wins; otherwise first selected/connected.
+    const target =
+      parseAiStudioDrivePlatform(searchParams) ??
+      selectedPlatforms[0] ??
+      connectedPlatforms[0] ??
+      'linkedin';
     const isConnected = connectedPlatforms.includes(target);
 
     setPlatformPosts((prev) => {
@@ -223,7 +240,7 @@ export function AiStudioView() {
     } else {
       setFormError({
         target: 'workspace',
-        message: `Attached ${item.name}. Connect LinkedIn in Integrations to publish this media.`,
+        message: `Attached ${item.name}. Connect ${PLATFORM_POST_RULES[target].label} in Integrations to publish this media.`,
       });
     }
 
@@ -236,6 +253,7 @@ export function AiStudioView() {
       'driveFileCategory',
       'driveFileSize',
       'driveFileHasThumbnail',
+      'driveFilePlatform',
     ]) {
       nextParams.delete(key);
     }
@@ -312,6 +330,19 @@ export function AiStudioView() {
       draftGroupId: detail.post.threadGroupId ?? detail.post.id,
       status: detail.post.status,
     });
+
+    // Restore AI Studio context from draft if available
+    const aiContext = detail.post.ai_studio_context;
+    if (aiContext) {
+      setCustomInstructions(aiContext.custom_instructions ?? '');
+      setToneDna(aiContext.tone_dna ?? {});
+      setLanguage(aiContext.language ?? 'english');
+      setGeneratedTitle(aiContext.master_title ?? null);
+      setPlatformSchedules(aiContext.platform_schedules ?? {});
+      setSelectedPlatforms(aiContext.selected_platforms ?? hydratedPlatforms);
+      setToneDnaDriveFiles(aiContext.tone_dna_drive_files ?? []);
+    }
+
     setFormError(null);
     setPublishNotice(
       detail.post.status === 'PUBLISHED'
@@ -651,7 +682,15 @@ export function AiStudioView() {
 
     const postsToSave: Partial<Record<AITargetPlatform, PlatformPostItem[]>> = {};
     for (const platform of selectedPlatforms) {
-      postsToSave[platform] = platformPosts[platform] ?? [];
+      // Convert local datetime-local values to ISO UTC (same as publish path).
+      // Sending the raw local string made the server parse it in ITS timezone,
+      // shifting the stored date (wrong day, and wrong year at Jan 1 boundary).
+      postsToSave[platform] = (platformPosts[platform] ?? []).map((item) => ({
+        ...item,
+        scheduledAt: item.scheduledAt?.trim()
+          ? new Date(item.scheduledAt.trim()).toISOString()
+          : item.scheduledAt,
+      }));
     }
 
     const hasAnyContent = Object.values(postsToSave).some((items) =>
@@ -671,10 +710,24 @@ export function AiStudioView() {
       return;
     }
 
+    // Build AI Studio context for full state persistence
+    const aiStudioContext: AiStudioContext = {
+      custom_instructions: customInstructions,
+      tone_dna: toneDna,
+      language,
+      master_title: generatedTitle ?? null,
+      platform_schedules: platformSchedules as Partial<
+        Record<string, PlatformScheduleRecommendation>
+      >,
+      selected_platforms: selectedPlatforms,
+      tone_dna_drive_files: toneDnaDriveFiles,
+    };
+
     const parsed = createDraftSchema.safeParse({
       title: generatedTitle?.trim() || undefined,
       platforms: selectedPlatforms,
       posts: postsToSave,
+      ai_studio_context: aiStudioContext,
     });
 
     if (!parsed.success) {
@@ -685,9 +738,22 @@ export function AiStudioView() {
       return;
     }
 
+    // Cast ai_studio_context to ensure platform_schedules type compatibility
+    const payloadWithContext = {
+      ...parsed.data,
+      ai_studio_context: parsed.data.ai_studio_context
+        ? {
+            ...parsed.data.ai_studio_context,
+            platform_schedules: parsed.data.ai_studio_context.platform_schedules as Partial<
+              Record<string, PlatformScheduleRecommendation>
+            >,
+          }
+        : undefined,
+    };
+
     if (editingContext?.status === 'DRAFT') {
       updateDraftMutation.mutate(
-        { id: editingContext.draftGroupId, payload: parsed.data },
+        { id: editingContext.draftGroupId, payload: payloadWithContext },
         {
           onSuccess: () => {
             setPublishNotice('Draft updated successfully');
@@ -743,7 +809,7 @@ export function AiStudioView() {
       }
     }
 
-    saveDraftMutation.mutate(parsed.data, {
+    saveDraftMutation.mutate(payloadWithContext, {
       onSuccess: () => {
         setPublishNotice('Draft saved successfully');
         setCelebration({
@@ -917,6 +983,7 @@ export function AiStudioView() {
                 onSavePlatformPosts={handleSavePlatformPosts}
                 platformSchedules={platformSchedules}
                 generatedTitle={generatedTitle}
+                onGeneratedTitleChange={setGeneratedTitle}
                 failedPlatforms={apiErrors
                   .map((e) => e.source)
                   .filter((s): s is AITargetPlatform =>
@@ -929,6 +996,7 @@ export function AiStudioView() {
             </div>
 
             <ToneDnaCard
+              userId={userId}
               toneDna={toneDna}
               onToneDnaChange={setToneDna}
               driveFiles={toneDnaDriveFiles}

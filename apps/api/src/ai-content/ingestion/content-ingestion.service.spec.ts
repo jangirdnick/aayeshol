@@ -50,7 +50,11 @@ describe('Phase 5 — ContentIngestionService + Drive TTL Cleanup', () => {
     );
 
     expect(driveService.downloadToTempFile).toHaveBeenCalledWith('user-123', 'driveFileId12345');
-    expect(mediaVision.analyzeDriveMediaBuffer).toHaveBeenCalledWith(fakeRetrieved, 'tone');
+    expect(mediaVision.analyzeDriveMediaBuffer).toHaveBeenCalledWith(
+      fakeRetrieved,
+      'tone',
+      undefined,
+    );
     expect(cleanupMock).toHaveBeenCalledTimes(1);
     expect(output).toContain('Drive vision analysis');
     expect(output).toContain('Punchy hooks');

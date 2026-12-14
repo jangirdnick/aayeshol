@@ -1,38 +1,36 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { createGoogleGenerativeAI } from '@ai-sdk/google';
-import { createGroq } from '@ai-sdk/groq';
-import { createOpenAI } from '@ai-sdk/openai';
-import { generateObject, type LanguageModel } from 'ai';
+import type { LanguageModel } from 'ai';
 import { z } from 'zod';
 import type { PromptContext, GeneratedPlatformPost } from '../../types/ai-content.types.js';
 import { buildLinkedinPrompt } from '../../prompts/linkedin.prompt.js';
 import { buildSystemPrompt } from '../../prompts/system.prompt.js';
 import { AiContentContextService } from '../../context/ai-context.service.js';
+import {
+  createPlatformModelTiers,
+  runModelCascade,
+  type AgentModelTier,
+} from './shared/generation-cascade.js';
 
 /**
- * Zod schema enforcing structured LinkedIn post generation.
- * Generates an authoritative post format with clear whitespace, hook, and discussion CTA.
+ * Zod schema enforcing structured LinkedIn output with hard platform bounds.
  */
 export const LinkedInOutputSchema = z.object({
   content: z
     .string()
+    .min(100)
+    .max(3000)
     .describe(
-      'Full LinkedIn post: scroll-stopping hook before the fold, double line breaks between short paragraphs, real-world architecture trade-offs, peer discussion CTA, and 3-5 technical hashtags at the bottom.',
+      'Full LinkedIn post: scroll-stopping hook before the fold, double line breaks between short paragraphs, a concrete insight with honest trade-offs, an open peer discussion CTA, and 3-5 relevant hashtags at the bottom.',
     ),
 });
 
-interface AgentModelTier {
-  provider: 'google' | 'groq' | 'openrouter' | 'custom';
-  name: string;
-  model: LanguageModel;
-}
-
 /**
- * Priority 2: LinkedinAgent — Dedicated LinkedIn B2B Copywriting Specialist
+ * Priority 2: LinkedinAgent — LinkedIn B2B Copywriting Specialist
  *
- * Cascades Google Gemini (1st) -> Groq (2nd) -> OpenRouter OPENAI_SECOUND_AI_MODEL (3rd),
- * and saves results and telemetry into CLS RAM for Priority 3 scheduling.
+ * Cascades Google Gemini (1st) -> Groq (2nd) -> OpenRouter (3rd) via the shared
+ * generation cascade (explicit temperature/limits/timeout, one quality-repair
+ * retry per tier), and saves results + telemetry into CLS RAM.
  */
 @Injectable()
 export class LinkedinAgent {
@@ -43,69 +41,21 @@ export class LinkedinAgent {
     private readonly configService: ConfigService,
     private readonly contextService: AiContentContextService,
   ) {
-    const candidates: AgentModelTier[] = [];
-
-    // 1. Primary Model: Google AI Studio
-    const googleApiKey =
-      this.configService.get<string>('GOOGLE_GENERATIVE_AI_API_KEY') ||
-      process.env.GOOGLE_GENERATIVE_AI_API_KEY;
-    const googleModelName =
-      this.configService.get<string>('GOOGLE_AI_MODEL') ||
-      process.env.GOOGLE_AI_MODEL ||
-      'gemini-3.5-flash-lite';
-
-    if (googleApiKey) {
-      const google = createGoogleGenerativeAI({ apiKey: googleApiKey });
-      candidates.push({
-        provider: 'google',
-        name: googleModelName,
-        model: google(googleModelName),
-      });
-    }
-
-    // 2. Secondary Model: Groq
-    const groqApiKey = this.configService.get<string>('GROQ_API_KEY') || process.env.GROQ_API_KEY;
-    const groqModelName =
-      this.configService.get<string>('GROQ_MODEL') || process.env.GROQ_MODEL || 'qwen/qwen3.8-27b';
-
-    if (groqApiKey) {
-      const groq = createGroq({ apiKey: groqApiKey });
-      candidates.push({ provider: 'groq', name: groqModelName, model: groq(groqModelName) });
-    }
-
-    // 3. Third Model: OpenRouter (OPENAI_SECOUND_AI_MODEL)
-    const openrouterApiKey =
-      this.configService.get<string>('OPENAI_API_KEY') ||
-      this.configService.get<string>('OPENROUTER_API_KEY') ||
-      process.env.OPENAI_API_KEY;
-    const openrouterModelName =
-      this.configService.get<string>('OPENAI_SECOUND_AI_MODEL') ||
-      process.env.OPENAI_SECOUND_AI_MODEL ||
-      'nvidia/nemotron-3.5-super-vl:free';
-
-    if (openrouterApiKey) {
-      const openrouter = createOpenAI({
-        baseURL: 'https://openrouter.ai/api/v1',
-        apiKey: openrouterApiKey,
-      });
-      candidates.push({
-        provider: 'openrouter',
-        name: openrouterModelName,
-        model: openrouter(openrouterModelName),
-      });
-    }
-
-    this.tiers = Object.freeze(candidates);
+    this.tiers = Object.freeze(createPlatformModelTiers(configService));
   }
 
   /**
-   * Generates production-ready LinkedIn technical posts using generateObject.
-   * Pulls Priority 1 context from CLS RAM, cascades Gemini -> Groq -> OpenRouter,
-   * and persists output to CLS RAM.
+   * Generates the LinkedIn output using structured generation with quality gating.
+   * Pulls Priority 1 context from CLS RAM and persists output to CLS RAM.
+   *
+   * @param customModel Optional injected model (tests/custom runs).
+   * @param customContext Optional context overrides.
+   * @param options Optional per-call abort signal (client disconnect).
    */
   async generate(
     customModel?: LanguageModel,
     customContext?: Partial<PromptContext>,
+    options?: { signal?: AbortSignal },
   ): Promise<GeneratedPlatformPost> {
     const p1 = this.contextService.getPriority1Output();
     const globalInput = this.contextService.getContext()?.input;
@@ -118,13 +68,12 @@ export class LinkedinAgent {
       core_angles: customContext?.core_angles ?? p1?.core_angles,
       language: customContext?.language ?? globalInput?.language ?? 'english',
       custom_instructions: customContext?.custom_instructions ?? globalInput?.custom_instructions,
-      media_urls:
-        customContext?.media_urls ?? this.contextService.getHeldData<string[]>('media_analyses'),
+      media_analyses:
+        customContext?.media_analyses ??
+        this.contextService.getHeldData<string[]>('media_analyses'),
     };
 
-    this.logger.log(
-      `Generating LinkedIn content for: "${context.base_content.slice(0, 50)}..." [Title: "${context.master_title || 'N/A'}"]`,
-    );
+    this.logger.log(`Generating LinkedIn [Title: "${context.master_title || 'N/A'}"]`);
 
     const system = buildSystemPrompt(context);
     const prompt = buildLinkedinPrompt(context);
@@ -134,43 +83,28 @@ export class LinkedinAgent {
       ? [{ provider: 'custom', name: 'Custom Model', model: customModel }]
       : this.tiers;
 
-    if (activeTiers.length === 0) {
-      throw new Error('No models configured for LinkedinAgent.');
-    }
-
-    let content = '';
-    let modelNameUsed = activeTiers[0].name;
-
-    for (let idx = 0; idx < activeTiers.length; idx++) {
-      const tier = activeTiers[idx];
-      const isLast = idx === activeTiers.length - 1;
-      try {
-        const { object } = await generateObject({
-          model: tier.model,
-          schema: LinkedInOutputSchema,
-          system,
-          prompt,
-          ...(tier.provider === 'groq'
-            ? { providerOptions: { groq: { reasoningFormat: 'hidden', structuredOutputs: true } } }
-            : {}),
-        });
-        content = object.content;
-        modelNameUsed = tier.name;
-        break;
-      } catch (err: unknown) {
-        const errMsg = err instanceof Error ? err.message : String(err);
-        if (isLast) {
-          throw err;
-        }
-        const nextTier = activeTiers[idx + 1];
-        this.logger.warn(
-          `LinkedinAgent model (${tier.name}) failed: "${errMsg}". Switching to ${nextTier.name}...`,
-        );
-      }
-    }
+    const { object, modelNameUsed, attempts } = await runModelCascade({
+      agentLabel: 'LinkedinAgent',
+      logger: this.logger,
+      tiers: activeTiers,
+      schema: LinkedInOutputSchema,
+      system,
+      prompt,
+      temperature: 0.7,
+      maxOutputTokens: 1400,
+      signal: options?.signal,
+      validate: (output) => {
+        const len = output.content.trim().length;
+        return len < 600
+          ? `the post is only ${len} characters (target 900-1800)`
+          : len > 2200
+            ? `the post is ${len} characters (target 900-1800, hard max 2200 for this rewrite)`
+            : null;
+      },
+    });
 
     const elapsed = Date.now() - startTime;
-    const cleanContent = content.trim();
+    const cleanContent = object.content.trim();
 
     const post: GeneratedPlatformPost = {
       platform: 'linkedin',
@@ -183,10 +117,11 @@ export class LinkedinAgent {
       model: modelNameUsed,
       durationMs: elapsed,
       characterCount: cleanContent.length,
+      attempts,
     });
 
     this.logger.log(
-      `LinkedIn generation finished in ${elapsed}ms (${cleanContent.length} chars) using ${modelNameUsed}`,
+      `LinkedIn generation finished in ${elapsed}ms (${cleanContent.length} chars, ${attempts} attempt(s)) using ${modelNameUsed}`,
     );
     return post;
   }

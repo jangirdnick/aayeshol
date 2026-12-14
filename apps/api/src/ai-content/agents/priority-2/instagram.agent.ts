@@ -1,37 +1,36 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { createGoogleGenerativeAI } from '@ai-sdk/google';
-import { createGroq } from '@ai-sdk/groq';
-import { createOpenAI } from '@ai-sdk/openai';
-import { generateObject, type LanguageModel } from 'ai';
+import type { LanguageModel } from 'ai';
 import { z } from 'zod';
 import type { PromptContext, GeneratedPlatformPost } from '../../types/ai-content.types.js';
 import { buildInstagramPrompt } from '../../prompts/instagram.prompt.js';
 import { buildSystemPrompt } from '../../prompts/system.prompt.js';
 import { AiContentContextService } from '../../context/ai-context.service.js';
+import {
+  createPlatformModelTiers,
+  runModelCascade,
+  type AgentModelTier,
+} from './shared/generation-cascade.js';
 
 /**
- * Zod schema enforcing structured Instagram caption output.
+ * Zod schema enforcing structured Instagram output with hard platform bounds.
  */
 export const InstagramOutputSchema = z.object({
   content: z
     .string()
+    .min(50)
+    .max(2200)
     .describe(
-      'Complete Instagram caption: curiosity hook in first 125 characters before cutoff, 2-3 short digestible paragraphs, explicit save/share CTA, and 5-10 targeted developer hashtags at the bottom.',
+      'Complete Instagram caption: curiosity hook in first 125 characters before cutoff, 2-3 short digestible paragraphs, explicit save/share CTA, and 5-10 targeted hashtags at the bottom.',
     ),
 });
 
-interface AgentModelTier {
-  provider: 'google' | 'groq' | 'openrouter' | 'custom';
-  name: string;
-  model: LanguageModel;
-}
-
 /**
- * Priority 2: InstagramAgent — Dedicated Instagram Caption & Carousel Specialist
+ * Priority 2: InstagramAgent — Instagram Caption & Carousel Specialist
  *
- * Cascades Google Gemini (1st) -> Groq (2nd) -> OpenRouter OPENAI_SECOUND_AI_MODEL (3rd),
- * and saves results into CLS RAM for Priority 3 scheduling.
+ * Cascades Google Gemini (1st) -> Groq (2nd) -> OpenRouter (3rd) via the shared
+ * generation cascade (explicit temperature/limits/timeout, one quality-repair
+ * retry per tier), and saves results + telemetry into CLS RAM.
  */
 @Injectable()
 export class InstagramAgent {
@@ -42,69 +41,21 @@ export class InstagramAgent {
     private readonly configService: ConfigService,
     private readonly contextService: AiContentContextService,
   ) {
-    const candidates: AgentModelTier[] = [];
-
-    // 1. Primary Model: Google AI Studio
-    const googleApiKey =
-      this.configService.get<string>('GOOGLE_GENERATIVE_AI_API_KEY') ||
-      process.env.GOOGLE_GENERATIVE_AI_API_KEY;
-    const googleModelName =
-      this.configService.get<string>('GOOGLE_AI_MODEL') ||
-      process.env.GOOGLE_AI_MODEL ||
-      'gemini-3.5-flash-lite';
-
-    if (googleApiKey) {
-      const google = createGoogleGenerativeAI({ apiKey: googleApiKey });
-      candidates.push({
-        provider: 'google',
-        name: googleModelName,
-        model: google(googleModelName),
-      });
-    }
-
-    // 2. Secondary Model: Groq
-    const groqApiKey = this.configService.get<string>('GROQ_API_KEY') || process.env.GROQ_API_KEY;
-    const groqModelName =
-      this.configService.get<string>('GROQ_MODEL') || process.env.GROQ_MODEL || 'qwen/qwen3.8-27b';
-
-    if (groqApiKey) {
-      const groq = createGroq({ apiKey: groqApiKey });
-      candidates.push({ provider: 'groq', name: groqModelName, model: groq(groqModelName) });
-    }
-
-    // 3. Third Model: OpenRouter (OPENAI_SECOUND_AI_MODEL)
-    const openrouterApiKey =
-      this.configService.get<string>('OPENAI_API_KEY') ||
-      this.configService.get<string>('OPENROUTER_API_KEY') ||
-      process.env.OPENAI_API_KEY;
-    const openrouterModelName =
-      this.configService.get<string>('OPENAI_SECOUND_AI_MODEL') ||
-      process.env.OPENAI_SECOUND_AI_MODEL ||
-      'nvidia/nemotron-3.5-super-vl:free';
-
-    if (openrouterApiKey) {
-      const openrouter = createOpenAI({
-        baseURL: 'https://openrouter.ai/api/v1',
-        apiKey: openrouterApiKey,
-      });
-      candidates.push({
-        provider: 'openrouter',
-        name: openrouterModelName,
-        model: openrouter(openrouterModelName),
-      });
-    }
-
-    this.tiers = Object.freeze(candidates);
+    this.tiers = Object.freeze(createPlatformModelTiers(configService));
   }
 
   /**
-   * Generates production-ready Instagram captions with visual hooks using generateObject.
-   * Pulls Priority 1 context from CLS RAM, cascades Gemini -> Groq -> OpenRouter,
-   * and persists output to CLS RAM.
+   * Generates the Instagram output using structured generation with quality gating.
+   * Pulls Priority 1 context from CLS RAM and persists output to CLS RAM.
+   *
+   * @param customModel Optional injected model (tests/custom runs).
+   * @param customContext Optional context overrides.
+   * @param options Optional per-call abort signal (client disconnect).
    */
   async generate(
     customModel?: LanguageModel,
     customContext?: Partial<PromptContext>,
+    options?: { signal?: AbortSignal },
   ): Promise<GeneratedPlatformPost> {
     const p1 = this.contextService.getPriority1Output();
     const globalInput = this.contextService.getContext()?.input;
@@ -117,13 +68,12 @@ export class InstagramAgent {
       core_angles: customContext?.core_angles ?? p1?.core_angles,
       language: customContext?.language ?? globalInput?.language ?? 'english',
       custom_instructions: customContext?.custom_instructions ?? globalInput?.custom_instructions,
-      media_urls:
-        customContext?.media_urls ?? this.contextService.getHeldData<string[]>('media_analyses'),
+      media_analyses:
+        customContext?.media_analyses ??
+        this.contextService.getHeldData<string[]>('media_analyses'),
     };
 
-    this.logger.log(
-      `Generating Instagram content for: "${context.base_content.slice(0, 50)}..." [Title: "${context.master_title || 'N/A'}"]`,
-    );
+    this.logger.log(`Generating Instagram [Title: "${context.master_title || 'N/A'}"]`);
 
     const system = buildSystemPrompt(context);
     const prompt = buildInstagramPrompt(context);
@@ -133,43 +83,29 @@ export class InstagramAgent {
       ? [{ provider: 'custom', name: 'Custom Model', model: customModel }]
       : this.tiers;
 
-    if (activeTiers.length === 0) {
-      throw new Error('No models configured for InstagramAgent.');
-    }
-
-    let content = '';
-    let modelNameUsed = activeTiers[0].name;
-
-    for (let idx = 0; idx < activeTiers.length; idx++) {
-      const tier = activeTiers[idx];
-      const isLast = idx === activeTiers.length - 1;
-      try {
-        const { object } = await generateObject({
-          model: tier.model,
-          schema: InstagramOutputSchema,
-          system,
-          prompt,
-          ...(tier.provider === 'groq'
-            ? { providerOptions: { groq: { reasoningFormat: 'hidden', structuredOutputs: true } } }
-            : {}),
-        });
-        content = object.content;
-        modelNameUsed = tier.name;
-        break;
-      } catch (err: unknown) {
-        const errMsg = err instanceof Error ? err.message : String(err);
-        if (isLast) {
-          throw err;
-        }
-        const nextTier = activeTiers[idx + 1];
-        this.logger.warn(
-          `InstagramAgent model (${tier.name}) failed: "${errMsg}". Switching to ${nextTier.name}...`,
-        );
-      }
-    }
+    const { object, modelNameUsed, attempts } = await runModelCascade({
+      agentLabel: 'InstagramAgent',
+      logger: this.logger,
+      tiers: activeTiers,
+      schema: InstagramOutputSchema,
+      system,
+      prompt,
+      temperature: 0.8,
+      maxOutputTokens: 1000,
+      signal: options?.signal,
+      validate: (output) => {
+        const text = output.content.trim();
+        if (text.length < 150)
+          return `the caption is only ${text.length} characters (needs a hook, body and CTA)`;
+        const firstLine = text.split('\n')[0] ?? '';
+        return firstLine.length > 160
+          ? `the opening hook line is ${firstLine.length} characters (must hook within ~125 characters)`
+          : null;
+      },
+    });
 
     const elapsed = Date.now() - startTime;
-    const cleanContent = content.trim();
+    const cleanContent = object.content.trim();
 
     const post: GeneratedPlatformPost = {
       platform: 'instagram',
@@ -182,10 +118,11 @@ export class InstagramAgent {
       model: modelNameUsed,
       durationMs: elapsed,
       characterCount: cleanContent.length,
+      attempts,
     });
 
     this.logger.log(
-      `Instagram generation finished in ${elapsed}ms (${cleanContent.length} chars) using ${modelNameUsed}`,
+      `Instagram generation finished in ${elapsed}ms (${cleanContent.length} chars, ${attempts} attempt(s)) using ${modelNameUsed}`,
     );
     return post;
   }

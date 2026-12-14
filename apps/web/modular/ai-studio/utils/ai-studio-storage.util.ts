@@ -5,10 +5,11 @@ import type {
   PlatformPostsMap,
   PlatformScheduleMap,
   ToneDnaInput,
+  PlatformScheduleRecommendation,
 } from '../types';
 
 const STORAGE_KEY_PREFIX = 'aayeshol:ai-studio:draft:';
-const STORAGE_VERSION = 1;
+const STORAGE_VERSION = 2; // Incremented for new fields
 
 export interface PersistedAiStudioEditingContext {
   postId: string;
@@ -28,6 +29,10 @@ export interface PersistedAiStudioDraft {
   toneDna: ToneDnaInput;
   toneDnaDriveFiles: DriveMediaItem[];
   editingContext: PersistedAiStudioEditingContext | null;
+  // New fields for full AI Studio state persistence (T0)
+  masterTitle: string | null;
+  platformSchedulesFull: Partial<Record<string, PlatformScheduleRecommendation>>;
+  toneDnaDriveFilesFull: DriveMediaItem[];
 }
 
 /**
@@ -60,6 +65,10 @@ export function saveAiStudioDraft(
       ...draft,
       version: STORAGE_VERSION,
       updatedAt: Date.now(),
+      // Ensure new fields have defaults for backward compatibility
+      masterTitle: draft.masterTitle ?? draft.generatedTitle ?? null,
+      platformSchedulesFull: draft.platformSchedulesFull ?? {},
+      toneDnaDriveFilesFull: draft.toneDnaDriveFilesFull ?? draft.toneDnaDriveFiles ?? [],
     };
     window.localStorage.setItem(getAiStudioStorageKey(userId), JSON.stringify(payload));
   } catch {
@@ -87,7 +96,25 @@ export function loadOrResetAiStudioDraft(
     const raw = window.localStorage.getItem(getAiStudioStorageKey(userId));
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Partial<PersistedAiStudioDraft>;
-    if (parsed.version !== STORAGE_VERSION || !parsed.platformPosts) {
+    if (!parsed.platformPosts) {
+      clearAiStudioDraft(userId);
+      return null;
+    }
+    // Handle version migration
+    if (parsed.version !== STORAGE_VERSION) {
+      if (parsed.version === 1) {
+        // Migrate v1 to v2
+        const migrated: PersistedAiStudioDraft = {
+          ...parsed,
+          version: STORAGE_VERSION,
+          masterTitle: parsed.generatedTitle ?? null,
+          platformSchedulesFull: parsed.platformSchedules ?? {},
+          toneDnaDriveFilesFull: parsed.toneDnaDriveFiles ?? [],
+        } as PersistedAiStudioDraft;
+        // Save migrated version
+        window.localStorage.setItem(getAiStudioStorageKey(userId), JSON.stringify(migrated));
+        return migrated;
+      }
       clearAiStudioDraft(userId);
       return null;
     }

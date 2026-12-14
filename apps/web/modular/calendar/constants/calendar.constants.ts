@@ -70,3 +70,21 @@ export function formatDateHeading(dateKey: string): string {
     timeZone: 'UTC',
   });
 }
+
+/**
+ * Deterministic YYYY-MM-DD key for a date in a timezone, built from
+ * formatToParts (locale string formats like en-CA are not guaranteed ISO
+ * order in every runtime, which previously corrupted calendar keys).
+ */
+export function formatDateKeyInTimezone(date: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone,
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+  }).formatToParts(date);
+  const year = parts.find((part) => part.type === 'year')?.value ?? '0000';
+  const month = parts.find((part) => part.type === 'month')?.value ?? '01';
+  const day = parts.find((part) => part.type === 'day')?.value ?? '01';
+  return `${year}-${month}-${day}`;
+}

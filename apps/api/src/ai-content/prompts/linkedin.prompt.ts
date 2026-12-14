@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as path from 'node:path';
 import type { PromptContext } from '../types/ai-content.types.js';
+import { buildAttachedMediaSection } from './media-context.util.js';
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const promptTxtPath = path.join(currentDir, 'templates', 'linkedin.prompt.txt');
@@ -19,7 +20,7 @@ export const LINKEDIN_PROMPT_TEMPLATE: string = (() => {
   }
   return `# PLATFORM PROMPT: LINKEDIN (PROFESSIONAL ENGINEERING INSIGHTS)
 
-You are generating a LinkedIn post for a seasoned software engineer or tech lead.
+You are generating a LinkedIn post for a credible professional voice in the topic's domain.
 Deliver high-signal technical value with a compelling hook before the fold, double line breaks between paragraphs, real engineering trade-offs, and an open-ended technical inquiry at the end. Keep length between 900 and 1800 characters.`;
 })();
 
@@ -32,6 +33,7 @@ export function buildLinkedinPrompt(context: PromptContext): string {
     master_title,
     custom_instructions,
     media_urls,
+    media_analyses,
     tone_dna,
     language = 'english',
   } = context;
@@ -49,18 +51,14 @@ export function buildLinkedinPrompt(context: PromptContext): string {
     `- Target Platform: LINKEDIN`,
     `- Active Voice Archetype: ${toneLabel}`,
     `- Output Language: ${language.toUpperCase()}`,
-    `- Format: Complete long-form post with line breaks and 3-5 technical hashtags at the bottom`,
+    `- Format: Complete long-form post with line breaks and 3-5 relevant hashtags at the bottom`,
   ];
 
   if (master_title) {
     promptSections.push(`- Master Topic / Angle: "${master_title}"`);
   }
 
-  if (media_urls && media_urls.length > 0) {
-    promptSections.push(
-      `- Attached Media URLs (${media_urls.length} files): Reference or complement these visuals where appropriate.`,
-    );
-  }
+  promptSections.push(buildAttachedMediaSection(media_analyses ?? media_urls));
 
   if (custom_instructions) {
     promptSections.push(

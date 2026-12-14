@@ -5,6 +5,7 @@ import type {
   DraftPostsByPlatform,
   PostDraftDto,
   UpdateDraftPayload,
+  AiStudioContext,
 } from '@aayeshol/types';
 
 export type {
@@ -14,4 +15,5 @@ export type {
   DraftPostsByPlatform,
   PostDraftDto,
   UpdateDraftPayload,
+  AiStudioContext,
 };

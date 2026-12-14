@@ -90,6 +90,34 @@ export function passwordResetOtpTemplate(name: string, otp: string, expiryMinute
   );
 }
 
+function escapeHtml(value: string): string {
+  return value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;');
+}
+
+/**
+ * Account deletion confirmation email sent after an account is permanently deleted.
+ * Sent to the address that was on the account, captured before the row is removed.
+ */
+export function accountDeletedTemplate(name: string, deletedAt: Date = new Date()): string {
+  const safeName = escapeHtml(name.trim()) || 'there';
+  const formattedDate = deletedAt.toLocaleString('en-US', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone: 'UTC',
+  });
+  return buildEmail(
+    'Your Aayeshol account has been deleted',
+    `Hi ${safeName}, your account and all associated data have been permanently deleted.`,
+    `<p style="${mutedStyle}">Your Aayeshol account was permanently deleted on <strong style="color:#e4e4f0;">${formattedDate} UTC</strong>. This action is irreversible — your profile, connected social accounts, posts, drafts, and sessions have been removed and you have been signed out everywhere.</p>
+     <p style="${mutedStyle}">If you did not delete your account, please contact support immediately. You can create a new account with this email address at any time.</p>`,
+  );
+}
+
 /**
  * Password reset confirmation email sent after a successful password change.
  */

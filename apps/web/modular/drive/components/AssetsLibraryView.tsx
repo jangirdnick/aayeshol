@@ -5,6 +5,7 @@ import Link from 'next/link';
 import {
   AlertCircle,
   ArrowUpRight,
+  Check,
   FileText,
   HardDrive,
   Image as ImageIcon,
@@ -29,9 +30,16 @@ import {
 import { Input } from '@/components/ui/input';
 import { getErrorDescription } from '@/lib/errors';
 import { cn } from '@/lib/utils';
+import { PlatformBrandIcon } from '@/modular/integrations/components/PlatformBrandIcon';
+import { useSocialAccountsQuery } from '@/modular/integrations/hooks/use-social-accounts-query';
+import type { SupportedPlatformId } from '@/modular/integrations/types';
 import { useDriveFilePreview, useDriveFilesInfiniteQuery } from '../hooks/use-drive-files-query';
 import type { DriveMediaCategory, DriveMediaItem } from '../types';
-import { buildAiStudioDriveLink } from '../utils/ai-studio-link.util';
+import {
+  AI_STUDIO_DRIVE_PLATFORMS,
+  buildAiStudioDriveLink,
+  type AiStudioDrivePlatform,
+} from '../utils/ai-studio-link.util';
 import { DriveThumbnail, formatDriveFileSize } from './DriveThumbnail';
 
 const CATEGORY_TABS: Array<{ id: DriveMediaCategory | 'all'; label: string }> = [
@@ -49,6 +57,30 @@ const CATEGORY_META: Record<
   video: { label: 'Video', icon: Video },
   document: { label: 'Document', icon: FileText },
 };
+
+/** Platforms offered in the "Use in AI Studio" picker (X is coming soon, as in AI Studio). */
+const STUDIO_PLATFORM_META: Record<
+  AiStudioDrivePlatform,
+  { label: string; brandId: SupportedPlatformId; hint: string }
+> = {
+  linkedin: { label: 'LinkedIn', brandId: 'LINKEDIN', hint: 'B2B post' },
+  instagram: { label: 'Instagram', brandId: 'INSTAGRAM', hint: 'Visual caption' },
+  youtube: { label: 'YouTube', brandId: 'YOUTUBE', hint: 'Video post' },
+};
+
+const PROVIDER_TO_STUDIO_PLATFORM: Partial<Record<string, AiStudioDrivePlatform>> = {
+  LINKEDIN: 'linkedin',
+  INSTAGRAM: 'instagram',
+  YOUTUBE: 'youtube',
+};
+
+function formatModifiedDate(value: string | null): string | null {
+  if (!value) return null;
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? null
+    : date.toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
+}
 
 function AssetPreview({ item }: { item: DriveMediaItem }) {
   const canFetchPreview = item.category === 'image' || item.hasThumbnail;
@@ -68,7 +100,7 @@ function AssetPreview({ item }: { item: DriveMediaItem }) {
       <img
         src={previewUrl}
         alt={item.name}
-        className="h-full w-full object-contain"
+        className="max-h-full max-w-full object-contain"
         draggable={false}
       />
     );
@@ -76,8 +108,13 @@ function AssetPreview({ item }: { item: DriveMediaItem }) {
 
   const Icon = CATEGORY_META[item.category].icon;
   return (
-    <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
-      <Icon className="size-10 opacity-60" />
+    <div className="flex h-full w-full flex-col items-center justify-center gap-2.5 px-6 py-10 text-center text-xs text-muted-foreground">
+      <span className="flex size-14 items-center justify-center rounded-2xl border border-white/10 bg-white/5">
+        <Icon className="size-6 opacity-70" />
+      </span>
+      <span className="max-w-xs truncate font-medium text-white/80" title={item.name}>
+        {item.name}
+      </span>
       <span>Preview unavailable for this file type</span>
     </div>
   );
@@ -88,6 +125,10 @@ export function AssetsLibraryView() {
   const [searchInput, setSearchInput] = React.useState('');
   const [debouncedSearch, setDebouncedSearch] = React.useState('');
   const [previewItem, setPreviewItem] = React.useState<DriveMediaItem | null>(null);
+  const [selectedStudioPlatform, setSelectedStudioPlatform] =
+    React.useState<AiStudioDrivePlatform | null>(null);
+  const sentinelRef = React.useRef<HTMLDivElement>(null);
+  const studioPlatformForPreviewRef = React.useRef<string | null>(null);
 
   React.useEffect(() => {
     const timer = setTimeout(() => setDebouncedSearch(searchInput.trim()), 250);
@@ -112,8 +153,57 @@ export function AssetsLibraryView() {
 
   const files = React.useMemo(() => data?.pages.flatMap((page) => page.files) ?? [], [data]);
 
-  const previewHref = previewItem ? buildAiStudioDriveLink(previewItem) : '/dashboard/ai-studio';
+  // Infinite scroll: fetch the next page when the sentinel nears the viewport.
+  // (Same IntersectionObserver pattern as CalendarDayDialog, but this page
+  // scrolls with the window, so no scroll-container root is needed.)
+  React.useEffect(() => {
+    const sentinel = sentinelRef.current;
+    if (!sentinel || !hasNextPage || isFetchingNextPage) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          void fetchNextPage();
+        }
+      },
+      { rootMargin: '400px', threshold: 0 },
+    );
+
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage, files.length]);
+
+  // Connected platforms for the "Use in AI Studio" picker.
+  const { data: socialAccounts = [], isLoading: isLoadingAccounts } = useSocialAccountsQuery();
+  const connectedStudioPlatforms = React.useMemo<AiStudioDrivePlatform[]>(() => {
+    const set = new Set<AiStudioDrivePlatform>();
+    for (const acc of socialAccounts) {
+      const mapped = PROVIDER_TO_STUDIO_PLATFORM[acc.provider];
+      if (mapped) set.add(mapped);
+    }
+    return AI_STUDIO_DRIVE_PLATFORMS.filter((p) => set.has(p));
+  }, [socialAccounts]);
+
+  // Default the picker to the first connected platform each time a preview opens.
+  React.useEffect(() => {
+    if (!previewItem) {
+      studioPlatformForPreviewRef.current = null;
+      return;
+    }
+    if (studioPlatformForPreviewRef.current === previewItem.id) return;
+    if (isLoadingAccounts) return;
+    studioPlatformForPreviewRef.current = previewItem.id;
+    setSelectedStudioPlatform(connectedStudioPlatforms[0] ?? null);
+  }, [previewItem, isLoadingAccounts, connectedStudioPlatforms]);
+
+  const previewHref = previewItem
+    ? buildAiStudioDriveLink(previewItem, selectedStudioPlatform)
+    : '/dashboard/ai-studio';
   const PreviewIcon = previewItem ? CATEGORY_META[previewItem.category].icon : ImageIcon;
+  const selectedPlatformLabel = selectedStudioPlatform
+    ? STUDIO_PLATFORM_META[selectedStudioPlatform].label
+    : null;
+  const previewModifiedDate = previewItem ? formatModifiedDate(previewItem.modifiedTime) : null;
 
   return (
     <div className="flex min-h-full w-full flex-col">
@@ -322,78 +412,190 @@ export function AssetsLibraryView() {
               })}
             </div>
 
-            {hasNextPage && (
-              <div className="flex justify-center pt-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  disabled={isFetchingNextPage}
-                  onClick={() => void fetchNextPage()}
-                  className="h-8 cursor-pointer gap-1.5 text-xs"
-                >
-                  {isFetchingNextPage && <Loader2 className="size-3.5 animate-spin" />}
-                  <span>{isFetchingNextPage ? 'Loading...' : 'Load more'}</span>
-                </Button>
-              </div>
-            )}
+            {/* Infinite-scroll sentinel + status (replaces the Load more button) */}
+            <div ref={sentinelRef} aria-hidden="true" className="h-px w-full" />
+            <div
+              role="status"
+              aria-live="polite"
+              className="flex items-center justify-center gap-2 pb-1 pt-1 text-xs text-muted-foreground"
+            >
+              {isFetchingNextPage ? (
+                <>
+                  <Loader2 className="size-3.5 animate-spin" />
+                  <span>Loading more assets...</span>
+                </>
+              ) : hasNextPage ? (
+                <span>Scroll for more assets</span>
+              ) : (
+                <span>
+                  You&apos;ve reached the end · {files.length}{' '}
+                  {files.length === 1 ? 'file' : 'files'}
+                </span>
+              )}
+            </div>
           </>
         )}
       </div>
 
       <Dialog open={Boolean(previewItem)} onOpenChange={(open) => !open && setPreviewItem(null)}>
-        <DialogContent className="flex max-h-[90vh] max-w-2xl flex-col overflow-hidden rounded-xl p-0">
-          <DialogHeader className="shrink-0 border-b border-border/70 px-5 py-4 pr-12">
+        <DialogContent className="flex max-h-[92dvh] w-full max-w-3xl flex-col gap-0 overflow-hidden rounded-2xl p-0">
+          {/* Header: file identity + meta badges */}
+          <DialogHeader className="shrink-0 border-b border-border/70 px-4 py-4 pr-12 sm:px-5">
             <div className="flex items-start gap-3">
-              <div className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-border bg-muted/40 text-muted-foreground">
-                <PreviewIcon className="size-4" />
+              <div className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-border bg-muted/40 text-muted-foreground">
+                <PreviewIcon className="size-4.5" />
               </div>
-              <div className="flex min-w-0 flex-col gap-0.5">
-                <DialogTitle className="truncate text-sm font-semibold">
+              <div className="flex min-w-0 flex-col gap-1.5">
+                <DialogTitle className="truncate text-sm font-semibold" title={previewItem?.name}>
                   {previewItem?.name}
                 </DialogTitle>
-                <DialogDescription className="text-xs">
-                  {previewItem ? CATEGORY_META[previewItem.category].label : 'Asset'} •{' '}
-                  {previewItem ? formatDriveFileSize(previewItem.size) : ''}
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {previewItem && (
+                    <>
+                      <Badge
+                        variant="outline"
+                        className="rounded-full border-border/70 bg-muted/40 px-2 py-0 text-[10px] font-medium"
+                      >
+                        {CATEGORY_META[previewItem.category].label}
+                      </Badge>
+                      <Badge
+                        variant="outline"
+                        className="rounded-full border-border/70 bg-muted/40 px-2 py-0 text-[10px] font-medium tabular-nums"
+                      >
+                        {formatDriveFileSize(previewItem.size)}
+                      </Badge>
+                      {previewModifiedDate && (
+                        <span className="text-[11px] tabular-nums text-muted-foreground">
+                          Modified {previewModifiedDate}
+                        </span>
+                      )}
+                    </>
+                  )}
+                </div>
+                <DialogDescription className="truncate text-[11px]" title={previewItem?.mimeType}>
+                  {previewItem?.mimeType}
                 </DialogDescription>
               </div>
             </div>
           </DialogHeader>
 
           {previewItem && (
-            <div className="flex min-h-0 flex-1 flex-col">
-              <div className="flex min-h-[220px] flex-1 items-center justify-center overflow-hidden bg-black/90">
+            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+              {/* Preview stage: capped height so header/platform picker/footer stay visible */}
+              <div className="flex min-h-[240px] items-center justify-center bg-black/[0.97] px-2 py-2 max-h-[48dvh] overflow-hidden sm:max-h-[52dvh]">
                 <AssetPreview item={previewItem} />
               </div>
-              <div className="flex flex-col gap-1 border-t border-border/70 px-5 py-3 text-[11px] text-muted-foreground">
-                <span className="truncate">{previewItem.mimeType}</span>
-                {previewItem.modifiedTime && (
-                  <span className="tabular-nums">
-                    Modified {new Date(previewItem.modifiedTime).toLocaleDateString()}
+
+              {/* Platform picker: which AI Studio platform this asset is for */}
+              <div className="flex shrink-0 flex-col gap-2.5 border-t border-border/70 px-4 py-4 sm:px-5">
+                <div className="flex flex-wrap items-baseline justify-between gap-1">
+                  <span className="text-xs font-medium text-foreground">Use in AI Studio for</span>
+                  <span className="text-[11px] text-muted-foreground">
+                    {isLoadingAccounts
+                      ? 'Checking connected platforms...'
+                      : connectedStudioPlatforms.length === 0
+                        ? 'No platform connected yet'
+                        : 'Media attaches to the selected platform card'}
                   </span>
+                </div>
+                <div
+                  role="radiogroup"
+                  aria-label="Platform to use this asset for in AI Studio"
+                  className="grid grid-cols-3 gap-2"
+                >
+                  {AI_STUDIO_DRIVE_PLATFORMS.map((platform) => {
+                    const meta = STUDIO_PLATFORM_META[platform];
+                    const isConnected = connectedStudioPlatforms.includes(platform);
+                    const isSelected = selectedStudioPlatform === platform;
+                    return (
+                      <button
+                        key={platform}
+                        type="button"
+                        role="radio"
+                        aria-checked={isSelected}
+                        aria-label={`${meta.label}${isConnected ? '' : ' (not connected)'}`}
+                        disabled={isLoadingAccounts || !isConnected}
+                        onClick={() => setSelectedStudioPlatform(platform)}
+                        className={cn(
+                          'flex cursor-pointer flex-col items-center gap-1.5 rounded-xl border px-2 py-3 text-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-45 sm:flex-row sm:text-left',
+                          isSelected
+                            ? 'border-foreground/50 bg-foreground/[0.06] shadow-xs'
+                            : 'border-border/70 bg-muted/20 hover:border-border hover:bg-muted/40',
+                        )}
+                      >
+                        <PlatformBrandIcon platform={meta.brandId} className="size-8 rounded-md" />
+                        <span className="flex min-w-0 flex-1 flex-col items-center gap-0.5 sm:items-start">
+                          <span className="truncate text-xs font-medium text-foreground">
+                            {meta.label}
+                          </span>
+                          <span className="text-[10px] text-muted-foreground">
+                            {isLoadingAccounts
+                              ? 'Checking...'
+                              : isConnected
+                                ? meta.hint
+                                : 'Not connected'}
+                          </span>
+                        </span>
+                        {isSelected && (
+                          <span className="flex size-4 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
+                            <Check className="size-2.5" />
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+                {!isLoadingAccounts && connectedStudioPlatforms.length === 0 && (
+                  <p className="text-[11px] text-muted-foreground">
+                    Connect a platform first.{' '}
+                    <Link
+                      href="/dashboard/integrations"
+                      onClick={() => setPreviewItem(null)}
+                      className="font-medium text-foreground underline underline-offset-2 hover:no-underline"
+                    >
+                      Go to Integrations
+                    </Link>
+                  </p>
                 )}
               </div>
             </div>
           )}
 
-          <DialogFooter className="shrink-0 border-t border-border/70 px-5 py-3">
+          {/* Footer: Drive link + primary action (stays pinned, stacks on mobile) */}
+          <DialogFooter className="mt-0 shrink-0 flex-col-reverse gap-2 border-t border-border/70 bg-card px-4 py-3.5 sm:flex-row sm:items-center sm:px-5">
             {previewItem && (
               <a
                 href={`https://drive.google.com/file/d/${encodeURIComponent(previewItem.id)}/view`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex h-8 items-center justify-center gap-1.5 rounded-md border border-border bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-md border border-border bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:w-auto sm:shrink-0"
               >
                 <ArrowUpRight className="size-3.5" />
                 Open in Drive
               </a>
             )}
-            <Link href={previewHref} onClick={() => setPreviewItem(null)}>
-              <Button size="sm" className="h-8 w-full cursor-pointer gap-1.5 text-xs sm:w-auto">
+            <span className="hidden flex-1 sm:block" />
+            {selectedStudioPlatform ? (
+              <Link
+                href={previewHref}
+                onClick={() => setPreviewItem(null)}
+                className="w-full sm:w-auto"
+              >
+                <Button size="sm" className="h-9 w-full cursor-pointer gap-1.5 text-xs sm:w-auto">
+                  <Sparkles className="size-3.5" />
+                  Use in AI Studio · {selectedPlatformLabel}
+                </Button>
+              </Link>
+            ) : (
+              <Button
+                size="sm"
+                disabled
+                className="h-9 w-full cursor-pointer gap-1.5 text-xs sm:w-auto"
+              >
                 <Sparkles className="size-3.5" />
                 Use in AI Studio
               </Button>
-            </Link>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>

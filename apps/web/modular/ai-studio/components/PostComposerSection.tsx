@@ -38,6 +38,7 @@ interface PostComposerSectionProps {
   ) => void;
   platformSchedules?: PlatformScheduleMap;
   generatedTitle?: string | null;
+  onGeneratedTitleChange?: (title: string | null) => void;
   failedPlatforms?: AITargetPlatform[];
   isGenerating: boolean;
   validationError?: string | null;
@@ -112,6 +113,7 @@ export function PostComposerSection({
   onSavePlatformPosts,
   platformSchedules,
   generatedTitle,
+  onGeneratedTitleChange,
   failedPlatforms = [],
   isGenerating,
   validationError,
@@ -147,11 +149,23 @@ export function PostComposerSection({
               </div>
               <div className="flex flex-col gap-0.5 min-w-0">
                 <CardTitle className="text-sm font-semibold">Post Workspace</CardTitle>
-                {generatedTitle ? (
-                  <CardDescription className="text-xs truncate">
+                {generatedTitle || onGeneratedTitleChange ? (
+                  <CardDescription className="text-xs">
                     <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-medium">
                       <Sparkles className="size-3 shrink-0" />
-                      <span className="truncate">{generatedTitle}</span>
+                      {onGeneratedTitleChange ? (
+                        <input
+                          value={generatedTitle ?? ''}
+                          onChange={(e) => onGeneratedTitleChange(e.target.value || null)}
+                          maxLength={160}
+                          aria-label="Master title (editable)"
+                          title="Master title — edit before generating, saving, or publishing"
+                          className="w-full min-w-0 bg-transparent font-medium text-emerald-600 dark:text-emerald-400 outline-none truncate placeholder:text-emerald-600/50 focus:ring-1 focus:ring-emerald-500/40 rounded px-0.5"
+                          placeholder="Master title — type your own or let AI generate"
+                        />
+                      ) : (
+                        <span className="truncate">{generatedTitle}</span>
+                      )}
                     </span>
                   </CardDescription>
                 ) : null}

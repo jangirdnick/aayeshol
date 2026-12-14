@@ -19,6 +19,14 @@ export interface AuxAgentInput {
   custom_instructions?: string;
   /** Tone DNA items (array of post URLs, screenshots, image URLs, or style samples) */
   tone_dna?: ToneDnaInput;
+  /** Optional client-disconnect abort signal propagated to model calls. */
+  signal?: AbortSignal;
+  /**
+   * Vision analyses of the user's ATTACHED POST media (images/video/docs),
+   * computed before Priority 1. Lets master_title/core_angles align with
+   * the actual media instead of guessing from text alone.
+   */
+  media_analyses?: string[];
 }
 
 /**
@@ -28,6 +36,8 @@ export interface AuxAgentInput {
 export const AuxOutputSchema = z.object({
   master_title: z
     .string()
+    .min(3)
+    .max(200)
     .describe('A concise, punchy overarching topic/title summarizing the core post idea'),
   tone_dna: z
     .object({
@@ -38,6 +48,8 @@ export const AuxOutputSchema = z.object({
         ),
       voice_rules: z
         .array(z.string())
+        .min(1)
+        .max(6)
         .describe(
           'Specific stylistic guidelines (e.g., ["No corporate jargon", "Use short line breaks", "High-contrast hooks"])',
         ),
@@ -67,6 +79,8 @@ export const AuxOutputSchema = z.object({
     .describe('Deep voice fingerprint, stylistic rules, and platform-specific tone notes'),
   core_angles: z
     .array(z.string())
+    .min(1)
+    .max(5)
     .describe('Key takeaways or angles identified in the content to guide copywriters'),
 });
 
@@ -78,7 +92,7 @@ export type AuxOutput = z.infer<typeof AuxOutputSchema>;
 export interface ModelTier {
   readonly id: string;
   readonly name: string;
-  readonly provider: 'groq' | 'openrouter' | 'custom';
+  readonly provider: 'groq' | 'google' | 'openrouter' | 'custom';
   readonly model: LanguageModel;
 }
 
