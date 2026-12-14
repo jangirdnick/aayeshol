@@ -10,6 +10,7 @@ import {
   Matches,
   MaxLength,
   ValidateNested,
+  IsUrl,
 } from 'class-validator';
 import type {
   AITargetPlatform,
@@ -55,6 +56,7 @@ export class ToneDnaInputDto implements ToneDnaInput {
 
   @IsOptional()
   @IsString()
+  @MaxLength(5000)
   sample_text?: string;
 }
 
@@ -64,6 +66,7 @@ export class ToneDnaInputDto implements ToneDnaInput {
 export class AiGenerationPayloadDto implements AiGenerationPayload {
   @IsOptional()
   @IsString()
+  @MaxLength(10000)
   base_content?: string;
 
   @IsArray()
@@ -86,7 +89,8 @@ export class AiGenerationPayloadDto implements AiGenerationPayload {
 
   @IsOptional()
   @IsArray()
-  @IsString({ each: true })
+  @ArrayMaxSize(10)
+  @IsUrl({ protocols: ['http', 'https'], require_protocol: true }, { each: true })
   media_urls?: string[];
 
   @IsOptional()
@@ -98,6 +102,7 @@ export class AiGenerationPayloadDto implements AiGenerationPayload {
 
   @IsOptional()
   @IsString()
+  @MaxLength(100)
   timezone?: string;
 }
 

@@ -9,6 +9,7 @@ import { SOCIAL_PUBLISHING_QUEUE } from './posts.constants.js';
 import { PostsController } from './posts.controller.js';
 import { PostsProcessor } from './posts.processor.js';
 import { PostsService } from './posts.service.js';
+import { AnalyticsSyncService } from './analytics-sync.service.js';
 import { InstagramPublisherService } from './publishers/instagram.publisher.js';
 import { LinkedInPublisherService } from './publishers/linkedin.publisher.js';
 import { XPublisherService } from './publishers/x.publisher.js';
@@ -26,6 +27,7 @@ import { YoutubePublisherService } from './publishers/youtube.publisher.js';
   controllers: [PostsController],
   providers: [
     PostsService,
+    AnalyticsSyncService,
     PostsProcessor,
     XPublisherService,
     LinkedInPublisherService,

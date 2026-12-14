@@ -98,6 +98,23 @@ export interface GeneratedPlatformPost {
 }
 
 /**
+ * Per-platform outcome of a generation run (Priority 2).
+ * Lets the client show partial success honestly instead of silently
+ * missing platforms: a failed platform carries `status: 'failed'`
+ * plus a user-safe `error`, successful ones carry their `post`.
+ */
+export interface PlatformGenerationResult {
+  platform: AITargetPlatform;
+  status: 'success' | 'failed';
+  post?: GeneratedPlatformPost;
+  error?: string;
+  /** Model that actually produced this platform's output (when known). */
+  model?: string;
+  /** Wall-clock generation time for this platform in ms (when known). */
+  durationMs?: number;
+}
+
+/**
  * Standardized AI generation response returned inside ApiSuccessResponse.data.
  */
 export interface AiGenerationResponse {
@@ -107,6 +124,11 @@ export interface AiGenerationResponse {
   data: GeneratedPlatformPost[];
   /** Platforms selected for this generation */
   platforms: AITargetPlatform[];
+  /**
+   * Per-platform outcomes (success post or failure reason) in requested order.
+   * `data` remains the success-only list for backward compatibility.
+   */
+  results?: PlatformGenerationResult[];
   /** Smart 24/7 scheduling recommendations (from Priority 3) */
   schedule?: PlatformScheduleRecommendation[];
   /** Primary model identifier used for generation */

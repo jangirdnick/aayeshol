@@ -5,6 +5,7 @@ import type {
   ToneDnaInput,
   GeneratedPlatformPost,
   AiGenerationResponse,
+  PlatformGenerationResult,
   PlatformScheduleRecommendation,
   SchedulerPostType,
 } from '@aayeshol/types';
@@ -28,6 +29,12 @@ export interface PromptContext {
    * Visual descriptions of attached media assets.
    * These are pre-processed strings from MediaVisionService — NOT raw image URLs.
    * Generated during the media ingestion step and held in CLS RAM.
+   * Prompt builders inject this content (see buildAttachedMediaSection).
+   */
+  media_analyses?: string[];
+  /**
+   * @deprecated Legacy alias kept for the (currently disabled) X agent.
+   * New platform agents must use `media_analyses`.
    */
   media_urls?: string[];
 }
@@ -40,6 +47,7 @@ export type {
   ToneDnaInput,
   GeneratedPlatformPost,
   AiGenerationResponse,
+  PlatformGenerationResult,
   PlatformScheduleRecommendation,
   SchedulerPostType,
 };

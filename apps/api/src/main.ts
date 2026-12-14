@@ -6,7 +6,15 @@ import { AppModule } from './app.module.js';
 import { HttpExceptionFilter } from './common/filters/http-exception.filter.js';
 
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const logLevels = (process.env.LOG_LEVEL ?? 'log,warn,error,debug')
+    .split(',')
+    .map((level) => level.trim())
+    .filter((level): level is 'log' | 'error' | 'warn' | 'debug' | 'verbose' =>
+      ['log', 'error', 'warn', 'debug', 'verbose'].includes(level),
+    );
+  const app = await NestFactory.create(AppModule, {
+    logger: logLevels.length > 0 ? logLevels : ['log', 'warn', 'error'],
+  });
   const configService = app.get(ConfigService);
 
   const frontendUrl = configService.get<string>('FRONTEND_URL') || 'http://localhost:3000';

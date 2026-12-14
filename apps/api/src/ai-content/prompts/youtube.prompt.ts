@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import * as path from 'node:path';
 import type { PromptContext } from '../types/ai-content.types.js';
+import { buildAttachedMediaSection } from './media-context.util.js';
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const promptTxtPath = path.join(currentDir, 'templates', 'youtube.prompt.txt');
@@ -19,7 +20,7 @@ export const YOUTUBE_PROMPT_TEMPLATE: string = (() => {
   }
   return `# PLATFORM PROMPT: YOUTUBE (HIGH-CTR TITLES & SEO DESCRIPTIONS)
 
-You are generating YouTube title options and video descriptions for a software engineer.
+You are generating YouTube title options and video descriptions for a creator in the topic's domain.
 Provide 3 high-CTR title options, a 2-line hook above the fold, key takeaways bullet points, realistic timestamps, resource link placeholders, and search hashtags.`;
 })();
 
@@ -32,6 +33,7 @@ export function buildYoutubePrompt(context: PromptContext): string {
     master_title,
     custom_instructions,
     media_urls,
+    media_analyses,
     tone_dna,
     language = 'english',
   } = context;
@@ -56,11 +58,7 @@ export function buildYoutubePrompt(context: PromptContext): string {
     promptSections.push(`- Master Topic / Angle: "${master_title}"`);
   }
 
-  if (media_urls && media_urls.length > 0) {
-    promptSections.push(
-      `- Attached Media URLs (${media_urls.length} media items): Align title and description with this video footage/asset.`,
-    );
-  }
+  promptSections.push(buildAttachedMediaSection(media_analyses ?? media_urls));
 
   if (custom_instructions) {
     promptSections.push(

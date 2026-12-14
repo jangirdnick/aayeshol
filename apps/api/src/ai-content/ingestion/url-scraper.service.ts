@@ -1,4 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
+import { maskUrlForLog } from '../utils/error-sanitize.util.js';
 
 /**
  * UrlScraperService
@@ -24,7 +25,7 @@ export class UrlScraperService {
    */
   async scrapeUrl(url: string): Promise<string> {
     try {
-      this.logger.log(`Fetching reference URL for Tone DNA: ${url}`);
+      this.logger.log(`Fetching reference URL for Tone DNA (${maskUrlForLog(url)})`);
 
       const response = await fetch(url, {
         headers: {
@@ -36,15 +37,17 @@ export class UrlScraperService {
       });
 
       if (!response.ok) {
-        this.logger.warn(`Failed to fetch URL ${url}: HTTP status ${response.status}`);
-        return `[Reference Source: ${url} (HTTP ${response.status})]`;
+        this.logger.warn(
+          `Failed to fetch URL (${maskUrlForLog(url)}): HTTP status ${response.status}`,
+        );
+        return `[Reference Source: ${maskUrlForLog(url)} (HTTP ${response.status})]`;
       }
 
       const html = await response.text();
       const extractedText = this.extractReadableText(html);
 
       if (!extractedText || extractedText.length < 20) {
-        return `[Reference Source: ${url} (Page loaded but no readable text found)]`;
+        return `[Reference Source: ${maskUrlForLog(url)} (Page loaded but no readable text found)]`;
       }
 
       const truncated =
@@ -52,12 +55,14 @@ export class UrlScraperService {
           ? `${extractedText.slice(0, this.maxTextLength)}... [truncated]`
           : extractedText;
 
-      this.logger.log(`Successfully extracted ${truncated.length} chars from ${url}`);
-      return `[Reference Content from ${url}]:\n${truncated}`;
+      this.logger.log(
+        `Successfully extracted ${truncated.length} chars from ${maskUrlForLog(url)}`,
+      );
+      return `[Reference Content from ${maskUrlForLog(url)}]:\n${truncated}`;
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : String(error);
       this.logger.warn(`Could not scrape URL ${url}: "${msg}". Falling back to URL reference.`);
-      return `[Reference Source: ${url} (Inaccessible / Timeout)]`;
+      return `[Reference Source: ${maskUrlForLog(url)} (Inaccessible / Timeout)]`;
     }
   }
 

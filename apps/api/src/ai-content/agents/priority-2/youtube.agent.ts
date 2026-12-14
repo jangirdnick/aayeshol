@@ -1,37 +1,36 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { createGoogleGenerativeAI } from '@ai-sdk/google';
-import { createGroq } from '@ai-sdk/groq';
-import { createOpenAI } from '@ai-sdk/openai';
-import { generateObject, type LanguageModel } from 'ai';
+import type { LanguageModel } from 'ai';
 import { z } from 'zod';
 import type { PromptContext, GeneratedPlatformPost } from '../../types/ai-content.types.js';
 import { buildYoutubePrompt } from '../../prompts/youtube.prompt.js';
 import { buildSystemPrompt } from '../../prompts/system.prompt.js';
 import { AiContentContextService } from '../../context/ai-context.service.js';
+import {
+  createPlatformModelTiers,
+  runModelCascade,
+  type AgentModelTier,
+} from './shared/generation-cascade.js';
 
 /**
- * Zod schema enforcing structured YouTube title and video description output.
+ * Zod schema enforcing structured YouTube output with hard platform bounds.
  */
 export const YoutubeOutputSchema = z.object({
   content: z
     .string()
+    .min(100)
+    .max(5000)
     .describe(
       'Full YouTube video description: 3 high-CTR title options, 2-line hook above the fold, bulleted key takeaways, realistic chapter timestamps outline, resource links placeholders, and search hashtags at the bottom.',
     ),
 });
 
-interface AgentModelTier {
-  provider: 'google' | 'groq' | 'openrouter' | 'custom';
-  name: string;
-  model: LanguageModel;
-}
-
 /**
- * Priority 2: YoutubeAgent — Dedicated YouTube Video & Shorts Content Specialist
+ * Priority 2: YoutubeAgent — YouTube Titles & Video Description Specialist
  *
- * Cascades Google Gemini (1st) -> Groq (2nd) -> OpenRouter OPENAI_SECOUND_AI_MODEL (3rd),
- * and saves results and telemetry into CLS RAM for Priority 3 scheduling.
+ * Cascades Google Gemini (1st) -> Groq (2nd) -> OpenRouter (3rd) via the shared
+ * generation cascade (explicit temperature/limits/timeout, one quality-repair
+ * retry per tier), and saves results + telemetry into CLS RAM.
  */
 @Injectable()
 export class YoutubeAgent {
@@ -42,69 +41,21 @@ export class YoutubeAgent {
     private readonly configService: ConfigService,
     private readonly contextService: AiContentContextService,
   ) {
-    const candidates: AgentModelTier[] = [];
-
-    // 1. Primary Model: Google AI Studio
-    const googleApiKey =
-      this.configService.get<string>('GOOGLE_GENERATIVE_AI_API_KEY') ||
-      process.env.GOOGLE_GENERATIVE_AI_API_KEY;
-    const googleModelName =
-      this.configService.get<string>('GOOGLE_AI_MODEL') ||
-      process.env.GOOGLE_AI_MODEL ||
-      'gemini-3.5-flash-lite';
-
-    if (googleApiKey) {
-      const google = createGoogleGenerativeAI({ apiKey: googleApiKey });
-      candidates.push({
-        provider: 'google',
-        name: googleModelName,
-        model: google(googleModelName),
-      });
-    }
-
-    // 2. Secondary Model: Groq
-    const groqApiKey = this.configService.get<string>('GROQ_API_KEY') || process.env.GROQ_API_KEY;
-    const groqModelName =
-      this.configService.get<string>('GROQ_MODEL') || process.env.GROQ_MODEL || 'qwen/qwen3.8-27b';
-
-    if (groqApiKey) {
-      const groq = createGroq({ apiKey: groqApiKey });
-      candidates.push({ provider: 'groq', name: groqModelName, model: groq(groqModelName) });
-    }
-
-    // 3. Third Model: OpenRouter (OPENAI_SECOUND_AI_MODEL)
-    const openrouterApiKey =
-      this.configService.get<string>('OPENAI_API_KEY') ||
-      this.configService.get<string>('OPENROUTER_API_KEY') ||
-      process.env.OPENAI_API_KEY;
-    const openrouterModelName =
-      this.configService.get<string>('OPENAI_SECOUND_AI_MODEL') ||
-      process.env.OPENAI_SECOUND_AI_MODEL ||
-      'nvidia/nemotron-3.5-super-vl:free';
-
-    if (openrouterApiKey) {
-      const openrouter = createOpenAI({
-        baseURL: 'https://openrouter.ai/api/v1',
-        apiKey: openrouterApiKey,
-      });
-      candidates.push({
-        provider: 'openrouter',
-        name: openrouterModelName,
-        model: openrouter(openrouterModelName),
-      });
-    }
-
-    this.tiers = Object.freeze(candidates);
+    this.tiers = Object.freeze(createPlatformModelTiers(configService));
   }
 
   /**
-   * Generates production-ready YouTube titles and structured descriptions using generateObject.
-   * Pulls Priority 1 context from CLS RAM, cascades Gemini -> Groq -> OpenRouter,
-   * and persists output to CLS RAM.
+   * Generates the YouTube output using structured generation with quality gating.
+   * Pulls Priority 1 context from CLS RAM and persists output to CLS RAM.
+   *
+   * @param customModel Optional injected model (tests/custom runs).
+   * @param customContext Optional context overrides.
+   * @param options Optional per-call abort signal (client disconnect).
    */
   async generate(
     customModel?: LanguageModel,
     customContext?: Partial<PromptContext>,
+    options?: { signal?: AbortSignal },
   ): Promise<GeneratedPlatformPost> {
     const p1 = this.contextService.getPriority1Output();
     const globalInput = this.contextService.getContext()?.input;
@@ -117,13 +68,12 @@ export class YoutubeAgent {
       core_angles: customContext?.core_angles ?? p1?.core_angles,
       language: customContext?.language ?? globalInput?.language ?? 'english',
       custom_instructions: customContext?.custom_instructions ?? globalInput?.custom_instructions,
-      media_urls:
-        customContext?.media_urls ?? this.contextService.getHeldData<string[]>('media_analyses'),
+      media_analyses:
+        customContext?.media_analyses ??
+        this.contextService.getHeldData<string[]>('media_analyses'),
     };
 
-    this.logger.log(
-      `Generating YouTube content for: "${context.base_content.slice(0, 50)}..." [Title: "${context.master_title || 'N/A'}"]`,
-    );
+    this.logger.log(`Generating YouTube [Title: "${context.master_title || 'N/A'}"]`);
 
     const system = buildSystemPrompt(context);
     const prompt = buildYoutubePrompt(context);
@@ -133,43 +83,26 @@ export class YoutubeAgent {
       ? [{ provider: 'custom', name: 'Custom Model', model: customModel }]
       : this.tiers;
 
-    if (activeTiers.length === 0) {
-      throw new Error('No models configured for YoutubeAgent.');
-    }
-
-    let content = '';
-    let modelNameUsed = activeTiers[0].name;
-
-    for (let idx = 0; idx < activeTiers.length; idx++) {
-      const tier = activeTiers[idx];
-      const isLast = idx === activeTiers.length - 1;
-      try {
-        const { object } = await generateObject({
-          model: tier.model,
-          schema: YoutubeOutputSchema,
-          system,
-          prompt,
-          ...(tier.provider === 'groq'
-            ? { providerOptions: { groq: { reasoningFormat: 'hidden', structuredOutputs: true } } }
-            : {}),
-        });
-        content = object.content;
-        modelNameUsed = tier.name;
-        break;
-      } catch (err: unknown) {
-        const errMsg = err instanceof Error ? err.message : String(err);
-        if (isLast) {
-          throw err;
-        }
-        const nextTier = activeTiers[idx + 1];
-        this.logger.warn(
-          `YoutubeAgent model (${tier.name}) failed: "${errMsg}". Switching to ${nextTier.name}...`,
-        );
-      }
-    }
+    const { object, modelNameUsed, attempts } = await runModelCascade({
+      agentLabel: 'YoutubeAgent',
+      logger: this.logger,
+      tiers: activeTiers,
+      schema: YoutubeOutputSchema,
+      system,
+      prompt,
+      temperature: 0.7,
+      maxOutputTokens: 1600,
+      signal: options?.signal,
+      validate: (output) => {
+        const len = output.content.trim().length;
+        return len < 250
+          ? `the description is only ${len} characters (needs titles, hook, takeaways and chapters)`
+          : null;
+      },
+    });
 
     const elapsed = Date.now() - startTime;
-    const cleanContent = content.trim();
+    const cleanContent = object.content.trim();
 
     const post: GeneratedPlatformPost = {
       platform: 'youtube',
@@ -182,10 +115,11 @@ export class YoutubeAgent {
       model: modelNameUsed,
       durationMs: elapsed,
       characterCount: cleanContent.length,
+      attempts,
     });
 
     this.logger.log(
-      `YouTube generation finished in ${elapsed}ms (${cleanContent.length} chars) using ${modelNameUsed}`,
+      `YouTube generation finished in ${elapsed}ms (${cleanContent.length} chars, ${attempts} attempt(s)) using ${modelNameUsed}`,
     );
     return post;
   }

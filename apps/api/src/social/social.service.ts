@@ -418,6 +418,7 @@ export class SocialService {
     accountId: string,
     accessToken: string,
     expiresInSeconds = 3600,
+    newRefreshToken?: string,
   ): Promise<void> {
     const encryptedAccess = encryptToken(accessToken, this.encryptionKey);
     const tokenExpiry = new Date(Date.now() + expiresInSeconds * 1000);
@@ -427,6 +428,9 @@ export class SocialService {
       data: {
         accessToken: encryptedAccess,
         tokenExpiry,
+        ...(newRefreshToken
+          ? { refreshToken: encryptToken(newRefreshToken, this.encryptionKey) }
+          : {}),
       },
     });
   }

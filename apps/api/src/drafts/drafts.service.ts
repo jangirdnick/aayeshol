@@ -5,6 +5,7 @@ import type {
   DraftPostItem,
   DraftPostsByPlatform,
   PostDraftDto,
+  AiStudioContext,
 } from '@aayeshol/types';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { Platform, PostStatus } from '../generated/prisma/enums.js';
@@ -111,7 +112,11 @@ export class DraftsService {
     return Number.isNaN(parsed.getTime()) ? null : parsed;
   }
 
-  private groupRowsToDto(groupId: string, rows: SocialPost[]): PostDraftDto {
+  private groupRowsToDto(
+    groupId: string,
+    rows: SocialPost[],
+    aiStudioContext?: AiStudioContext,
+  ): PostDraftDto {
     const sorted = [...rows].sort((a, b) => a.threadOrder - b.threadOrder);
     const platforms: AITargetPlatform[] = [];
     const posts: DraftPostsByPlatform = {};
@@ -145,6 +150,7 @@ export class DraftsService {
       posts,
       createdAt: first.createdAt.toISOString(),
       updatedAt: latestUpdated.toISOString(),
+      ai_studio_context: aiStudioContext,
     };
   }
 
@@ -188,7 +194,7 @@ export class DraftsService {
     this.logger.log(
       `User ${userId} saved draft ${threadGroupId} (${createdRows.length} SocialPost rows)`,
     );
-    return this.groupRowsToDto(threadGroupId, createdRows);
+    return this.groupRowsToDto(threadGroupId, createdRows, dto.ai_studio_context);
   }
 
   async getDrafts(userId: string): Promise<PostDraftDto[]> {
@@ -294,7 +300,11 @@ export class DraftsService {
     });
 
     this.logger.log(`User ${userId} updated draft ${threadGroupId}`);
-    return this.groupRowsToDto(threadGroupId, updatedRows);
+    return this.groupRowsToDto(
+      threadGroupId,
+      updatedRows,
+      dto.ai_studio_context ?? existingDto.ai_studio_context,
+    );
   }
 
   async deleteDraft(userId: string, draftId: string): Promise<{ id: string; deleted: true }> {

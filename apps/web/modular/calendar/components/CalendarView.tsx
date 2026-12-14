@@ -12,19 +12,14 @@ import { CalendarDayDialog } from './CalendarDayDialog';
 import { CalendarGrid } from './CalendarGrid';
 import { CalendarHeader } from './CalendarHeader';
 import { CalendarPlatformStatsGrid } from './CalendarPlatformStatsGrid';
+import { formatDateKeyInTimezone } from '../constants/calendar.constants';
 
 export function CalendarView() {
   const userId = useAuthStore((state) => state.user?.id);
   const timezone = React.useMemo(() => getWorkspacePreferences(userId).defaultTimezone, [userId]);
 
   const todayDateKey = React.useMemo(
-    () =>
-      new Intl.DateTimeFormat('en-CA', {
-        timeZone: timezone,
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-      }).format(new Date()),
+    () => formatDateKeyInTimezone(new Date(), timezone),
     [timezone],
   );
 
@@ -73,6 +68,7 @@ export function CalendarView() {
         months={data.months}
         activeMonth={data.activeMonth}
         onSelectMonth={(m) => setRequestedMonth(m)}
+        todayMonth={todayDateKey.slice(0, 7)}
         totals={data.totals}
         isFetching={isFetching}
         onRefresh={() => void refetch()}

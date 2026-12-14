@@ -1,4 +1,5 @@
 import type { AITargetPlatform } from './ai-content.types.js';
+import type { AiStudioContext } from './draft.types.js';
 
 /**
  * Individual post/thread item submitted for immediate Live publishing or delayed Scheduling.
@@ -62,6 +63,14 @@ export interface SocialPostSummary {
   threadOrder: number;
   createdAt: string;
   updatedAt: string;
+  /** Full AI Studio state for complete restoration (from draft) */
+  ai_studio_context?: AiStudioContext;
+  /** Synced engagement metrics (T4); null until first sync */
+  likesCount?: number | null;
+  commentsCount?: number | null;
+  sharesCount?: number | null;
+  viewCount?: number | null;
+  analyticsSyncedAt?: string | null;
 }
 
 export interface DashboardDailyActivityPoint {

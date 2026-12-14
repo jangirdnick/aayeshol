@@ -12,6 +12,7 @@ import type { CalendarPostStatus, CalendarStatusCounts } from '../types';
 interface CalendarHeaderProps {
   months: string[];
   activeMonth: string;
+  todayMonth?: string;
   onSelectMonth: (month: string) => void;
   totals: CalendarStatusCounts;
   isFetching: boolean;
@@ -29,6 +30,7 @@ const ORDERED_STATUSES: CalendarPostStatus[] = [
 export function CalendarHeader({
   months,
   activeMonth,
+  todayMonth,
   onSelectMonth,
   totals,
   isFetching,
@@ -37,6 +39,9 @@ export function CalendarHeader({
   const activeIdx = months.indexOf(activeMonth);
   const hasPrev = activeIdx > 0;
   const hasNext = activeIdx !== -1 && activeIdx < months.length - 1;
+  const canGoToday = Boolean(
+    todayMonth && activeMonth !== todayMonth && months.includes(todayMonth),
+  );
 
   return (
     <header className="flex flex-col gap-3 border-b border-border/80 bg-background/95 px-4 md:px-6 py-3 shrink-0">
@@ -106,8 +111,21 @@ export function CalendarHeader({
             </Button>
           </div>
 
+          {canGoToday && (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => todayMonth && onSelectMonth(todayMonth)}
+              aria-label="Go to current month"
+              className="h-9 px-2.5 text-xs bg-card border-border cursor-pointer transition-transform active:scale-95"
+            >
+              Today
+            </Button>
+          )}
+
           {months.length > 1 && (
-            <div className="flex flex-wrap items-center gap-1">
+            <div className="flex max-w-full items-center gap-1 overflow-x-auto pb-0.5">
               {months.map((m) => (
                 <button
                   key={m}
@@ -128,6 +146,9 @@ export function CalendarHeader({
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
+          <span className="text-[11px] font-medium text-muted-foreground mr-0.5">
+            {formatMonthLabel(activeMonth)} totals
+          </span>
           {ORDERED_STATUSES.map((status) => {
             const meta = STATUS_META[status];
             const count = totals[status];

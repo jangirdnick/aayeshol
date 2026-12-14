@@ -5,6 +5,7 @@ import { RedisModule } from '../infrastructure/redis/redis.module.js';
 import { MailModule } from '../infrastructure/mail/mail.module.js';
 import { SocialController } from './social.controller.js';
 import { SocialService } from './social.service.js';
+import { SocialTokenRefreshService } from './social-token-refresh.service.js';
 import { YoutubeStrategy } from './strategies/youtube.strategy.js';
 import { LinkedinStrategy } from './strategies/linkedin.strategy.js';
 import { XStrategy } from './strategies/x.strategy.js';
@@ -24,6 +25,7 @@ import { InstagramOAuthGuard, InstagramCallbackGuard } from './guards/instagram-
   controllers: [SocialController],
   providers: [
     SocialService,
+    SocialTokenRefreshService,
     YoutubeStrategy,
     LinkedinStrategy,
     XStrategy,
@@ -37,6 +39,6 @@ import { InstagramOAuthGuard, InstagramCallbackGuard } from './guards/instagram-
     InstagramOAuthGuard,
     InstagramCallbackGuard,
   ],
-  exports: [SocialService],
+  exports: [SocialService, SocialTokenRefreshService],
 })
 export class SocialModule {}

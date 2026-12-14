@@ -292,6 +292,7 @@ export function CalendarDayDialog({ date, timezone, open, onOpenChange }: Calend
                 const formattedTime = new Date(timestamp).toLocaleTimeString([], {
                   hour: '2-digit',
                   minute: '2-digit',
+                  timeZone: timezone,
                 });
                 const mediaCount = post.mediaUrls.length + post.driveFileIds.length;
 

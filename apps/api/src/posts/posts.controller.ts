@@ -25,6 +25,7 @@ import {
 } from './dto/calendar.dto.js';
 import { PostIdParamDto, PublishPostsDto } from './dto/publish.dto.js';
 import { PostsService } from './posts.service.js';
+import { AnalyticsSyncService } from './analytics-sync.service.js';
 import { InstagramPublisherService } from './publishers/instagram.publisher.js';
 
 @Controller('posts')
@@ -32,6 +33,7 @@ export class PostsController {
   constructor(
     private readonly postsService: PostsService,
     private readonly instagramPublisher: InstagramPublisherService,
+    private readonly analyticsSyncService: AnalyticsSyncService,
   ) {}
 
   @Post('publish')
@@ -88,6 +90,13 @@ export class PostsController {
   async getPosts(@CurrentUser() user: AuthenticatedUser, @Query('status') status?: PostStatus) {
     const posts = await this.postsService.getPosts(user.userId, status);
     return successResponse('Posts retrieved successfully', posts);
+  }
+
+  @Post('analytics/sync')
+  @HttpCode(HttpStatus.OK)
+  async syncAnalytics(@CurrentUser() user: AuthenticatedUser) {
+    const result = await this.analyticsSyncService.syncUserAnalytics(user.userId);
+    return successResponse('Analytics sync completed', result);
   }
 
   @Get(':id')

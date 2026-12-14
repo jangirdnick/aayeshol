@@ -1,6 +1,9 @@
 import { Injectable, Logger, InternalServerErrorException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { createGoogleGenerativeAI } from '@ai-sdk/google';
+import { createGroq } from '@ai-sdk/groq';
 import { createOpenAI } from '@ai-sdk/openai';
+import { sanitizeErrorMessage as sanitizeSharedError } from '../../utils/error-sanitize.util.js';
 import { generateObject, type LanguageModel } from 'ai';
 import { ContentIngestionService } from '../../ingestion/content-ingestion.service.js';
 import {
@@ -35,40 +38,74 @@ export class AuxContextAgent {
     private readonly ingestionService: ContentIngestionService,
   ) {
     const tiers: ModelTier[] = [];
+    const seen = new Set<string>();
+    const pushTier = (tier: ModelTier) => {
+      const key = `${tier.provider}:${tier.name}`;
+      if (seen.has(key)) return;
+      seen.add(key);
+      tiers.push(tier);
+    };
 
-    // OpenRouter Provider (Primary: Nemotron Vision/Tone DNA -> Fallback: First AI Model)
+    // Tier 1: OpenRouter OPENAI_FIRST_AI_MODEL (preferred text model, env-configured)
     const openrouterApiKey =
       this.getEnvConfig('OPENAI_API_KEY') || this.getEnvConfig('OPENROUTER_API_KEY');
+    const openrouter = openrouterApiKey
+      ? createOpenAI({ baseURL: 'https://openrouter.ai/api/v1', apiKey: openrouterApiKey })
+      : null;
 
-    if (openrouterApiKey) {
-      const openrouter = createOpenAI({
-        baseURL: 'https://openrouter.ai/api/v1',
-        apiKey: openrouterApiKey,
-      });
-
-      // Tier 1 (Primary): Nemotron model (OPENAI_SECOUND_AI_MODEL)
-      const primaryModelName =
-        this.getEnvConfig('OPENAI_SECOUND_AI_MODEL') || 'nvidia/nemotron-3.5-super-vl:free';
-      tiers.push({
-        id: 'primary-openrouter-nemotron',
-        name: primaryModelName,
+    const firstModelName = this.getEnvConfig('OPENAI_FIRST_AI_MODEL');
+    if (openrouter && firstModelName) {
+      pushTier({
+        id: 'primary-openrouter-first',
+        name: firstModelName,
         provider: 'openrouter',
-        model: openrouter(primaryModelName),
+        model: openrouter(firstModelName),
       });
+    }
 
-      // Tier 2 (Fallback): OpenRouter First AI Model (OPENAI_FIRST_AI_MODEL)
-      const fallbackModelName = this.getEnvConfig('OPENAI_FIRST_AI_MODEL');
-      if (fallbackModelName && fallbackModelName !== primaryModelName) {
-        tiers.push({
-          id: 'fallback-openrouter-first',
-          name: fallbackModelName,
-          provider: 'openrouter',
-          model: openrouter(fallbackModelName),
-        });
-      }
+    // Tier 2: Google Gemini (reliable text JSON generation)
+    const googleApiKey = this.getEnvConfig('GOOGLE_GENERATIVE_AI_API_KEY');
+    if (googleApiKey) {
+      const googleModelName = this.getEnvConfig('GOOGLE_AI_MODEL') || 'gemini-3.5-flash-lite';
+      const google = createGoogleGenerativeAI({ apiKey: googleApiKey });
+      pushTier({
+        id: 'google-gemini',
+        name: googleModelName,
+        provider: 'google',
+        model: google(googleModelName),
+      });
     } else {
       this.logger.warn(
-        'OPENAI_API_KEY/OPENROUTER_API_KEY is not configured. Priority 1 OpenRouter models disabled.',
+        'GOOGLE_GENERATIVE_AI_API_KEY is not configured. Priority 1 Google tier disabled.',
+      );
+    }
+
+    // Tier 3: Groq LPU
+    const groqApiKey = this.getEnvConfig('GROQ_API_KEY');
+    if (groqApiKey) {
+      const groqModelName = this.getEnvConfig('GROQ_MODEL') || 'qwen/qwen3.8-27b';
+      const groq = createGroq({ apiKey: groqApiKey });
+      pushTier({
+        id: 'groq-lpu',
+        name: groqModelName,
+        provider: 'groq',
+        model: groq(groqModelName),
+      });
+    }
+
+    // Tier 4 (last resort): OpenRouter vision model (OPENAI_SECOUND_AI_MODEL)
+    const secondModelName =
+      this.getEnvConfig('OPENAI_SECOUND_AI_MODEL') || 'nvidia/nemotron-3.5-super-vl:free';
+    if (openrouter) {
+      pushTier({
+        id: 'fallback-openrouter-second',
+        name: secondModelName,
+        provider: 'openrouter',
+        model: openrouter(secondModelName),
+      });
+    } else {
+      this.logger.warn(
+        'OPENAI_API_KEY/OPENROUTER_API_KEY is not configured. Priority 1 OpenRouter tiers disabled.',
       );
     }
 
@@ -102,7 +139,17 @@ export class AuxContextAgent {
       throw new InternalServerErrorException('AI content engine has no available model providers.');
     }
 
-    this.logger.log(`Analyzing Tone DNA and Context for: "${input.base_content.slice(0, 50)}..."`);
+    this.logger.log(
+      `[Priority 1] Analyzing context (platforms=${input.platforms.join(',')}, language=${input.language ?? 'english'})`,
+    );
+
+    // Ingest Tone DNA references ONCE — every tier attempt reuses this text
+    // instead of re-downloading Drive assets / re-running vision per tier.
+    const toneRefText = await this.ingestionService.ingestToneDna(
+      input.tone_dna,
+      input.userId,
+      input.signal,
+    );
 
     // Sequential fallback cascade: try each model tier in order of preference
     for (let index = 0; index < this.availableTiers.length; index++) {
@@ -113,7 +160,13 @@ export class AuxContextAgent {
         this.logger.log(
           `[Priority 1] Attempting ${tier.provider.toUpperCase()} model: ${tier.name}`,
         );
-        return await this.executeGeneration(tier.model, input, tier.name, tier.provider);
+        return await this.executeGeneration(
+          tier.model,
+          input,
+          tier.name,
+          tier.provider,
+          toneRefText,
+        );
       } catch (error: unknown) {
         const sanitizedError = this.sanitizeErrorMessage(error);
 
@@ -144,9 +197,12 @@ export class AuxContextAgent {
     input: AuxAgentInput,
     modelLabel: string,
     provider: ModelTier['provider'] = 'custom',
+    preIngestedToneRefText?: string,
   ): Promise<AuxOutput> {
-    // Dynamically ingest web text, screenshot URLs, and authorized Google Drive assets
-    const toneRefText = await this.ingestionService.ingestToneDna(input.tone_dna, input.userId);
+    // Custom-model path ingests here; tiered path reuses the single ingestion.
+    const toneRefText =
+      preIngestedToneRefText ??
+      (await this.ingestionService.ingestToneDna(input.tone_dna, input.userId, input.signal));
 
     const system = `You are an elite Brand Voice Strategist and Creative Director.
 Your task is to analyze user input, target platforms, custom instructions, and dynamic tone references (scraped articles, samples, visual screenshot analyses),
@@ -165,6 +221,11 @@ CRITICAL OUTPUT RULES:
       schema: AuxOutputSchema,
       system,
       prompt,
+      temperature: 0.4,
+      maxOutputTokens: 1600,
+      abortSignal: input.signal
+        ? AbortSignal.any([input.signal, AbortSignal.timeout(60_000)])
+        : AbortSignal.timeout(60_000),
       ...(provider === 'groq'
         ? {
             providerOptions: {
@@ -201,6 +262,13 @@ ${input.base_content.trim()}
 
 ### TARGET PLATFORMS:
 ${input.platforms.join(', ')}
+${
+  input.media_analyses && input.media_analyses.length > 0
+    ? `
+### ATTACHED POST MEDIA ANALYSIS (the post is about this media — align master_title and core_angles with its actual content):
+${input.media_analyses.map((a, i) => `[Media ${i + 1}]: ${a}`).join('\n\n')}`
+    : ''
+}
 
 ### OUTPUT LANGUAGE:
 ${(input.language || 'english').toUpperCase()}
@@ -213,7 +281,7 @@ ${toneRefText}
 1. Extract a unified, high-CTR "master_title" that captures the essence of this post.
 2. Formulate "tone_dna":
    - "archetype": Core voice personality.
-   - "voice_rules": 3-5 concrete writing dos and don'ts (sentence length, rhythm, vocabulary, formatting).
+   - "voice_rules": 3-5 concrete writing dos and don'ts (sentence length, rhythm, vocabulary, formatting). Preserve concrete quirks from the references: quote short example phrases, signature openers/closers, and formatting habits verbatim inside the rules so Priority 2 can sound like the author, not a generic writer.
    - "platform_specific_notes": Specific tone adjustments tailored for each selected platform (${input.platforms.join(', ')}).
 3. Identify 2-3 "core_angles" (perspectives, arguments, or lessons) to guide platform copywriters.
 `;
@@ -232,19 +300,6 @@ ${toneRefText}
    * Also extracts `failed_generation` / `responseBody` details when present so JSON failures are diagnosable.
    */
   private sanitizeErrorMessage(error: unknown): string {
-    let rawMessage = error instanceof Error ? error.message : String(error);
-
-    if (typeof error === 'object' && error !== null && 'responseBody' in error) {
-      const body = (error as { responseBody?: unknown }).responseBody;
-      if (typeof body === 'string' && body.length > 0) {
-        rawMessage += ` | responseBody: ${body.slice(0, 500)}`;
-      }
-    }
-
-    return rawMessage
-      .replace(/gsk_[a-zA-Z0-9_-]{15,}/g, '[REDACTED_GROQ_KEY]')
-      .replace(/sk-or-v1-[a-zA-Z0-9_-]{20,}/g, '[REDACTED_OPENROUTER_KEY]')
-      .replace(/sk-[a-zA-Z0-9_-]{20,}/g, '[REDACTED_API_KEY]')
-      .replace(/Bearer\s+[a-zA-Z0-9._-]+/gi, 'Bearer [REDACTED_TOKEN]');
+    return sanitizeSharedError(error);
   }
 }
