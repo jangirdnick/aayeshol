@@ -163,6 +163,7 @@ model SocialPost {
   sharesCount    Int?
   viewCount      Int?
   analyticsSyncedAt DateTime? /// Last successful analytics sync
+  aiStudioContext  Json?       /// Full AI Studio state snapshot for drafts (T0 persistence)
   createdAt     DateTime   @default(now())
   updatedAt     DateTime   @updatedAt
 

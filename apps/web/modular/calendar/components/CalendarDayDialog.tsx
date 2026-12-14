@@ -7,10 +7,14 @@ import {
   AlertCircle,
   ArrowUpDown,
   ExternalLink,
+  Eye,
+  Heart,
   Image as ImageIcon,
   Loader2,
+  MessageCircle,
   RefreshCw,
   Search,
+  Share2,
   Trash2,
   X,
 } from 'lucide-react';
@@ -28,7 +32,11 @@ import {
   STATUS_META,
   formatDateHeading,
 } from '../constants/calendar.constants';
-import { useCalendarDayInfiniteQuery, useDeletePostMutation } from '../hooks/use-calendar';
+import {
+  useCalendarDayInfiniteQuery,
+  useDeletePostMutation,
+  // useSyncAnalyticsMutation,
+} from '../hooks/use-calendar';
 import type { CalendarPostStatus, CalendarSortOrder } from '../types';
 
 interface CalendarDayDialogProps {
@@ -64,6 +72,7 @@ export function CalendarDayDialog({ date, timezone, open, onOpenChange }: Calend
   const [confirmDeleteId, setConfirmDeleteId] = React.useState<string | null>(null);
   const [deleteError, setDeleteError] = React.useState<string | null>(null);
   const deletePostMutation = useDeletePostMutation();
+  // const syncAnalyticsMutation = useSyncAnalyticsMutation();
   const scrollContainerRef = React.useRef<HTMLDivElement | null>(null);
   const sentinelRef = React.useRef<HTMLDivElement | null>(null);
 
@@ -395,6 +404,44 @@ export function CalendarDayDialog({ date, timezone, open, onOpenChange }: Calend
                       </p>
                     ) : (
                       <p className="text-xs text-muted-foreground/70 italic">Media attachment</p>
+                    )}
+
+                    {(post.viewCount != null ||
+                      post.likesCount != null ||
+                      post.commentsCount != null ||
+                      post.sharesCount != null) && (
+                      <div className="flex flex-wrap items-center gap-3 pt-0.5 text-[11px] tabular-nums text-muted-foreground">
+                        {post.viewCount != null && (
+                          <span className="inline-flex items-center gap-1" title="Views">
+                            <Eye className="size-3.5" /> {post.viewCount.toLocaleString()}
+                          </span>
+                        )}
+                        {post.likesCount != null && (
+                          <span className="inline-flex items-center gap-1" title="Likes">
+                            <Heart className="size-3.5" /> {post.likesCount.toLocaleString()}
+                          </span>
+                        )}
+                        {post.commentsCount != null && (
+                          <span className="inline-flex items-center gap-1" title="Comments">
+                            <MessageCircle className="size-3.5" />{' '}
+                            {post.commentsCount.toLocaleString()}
+                          </span>
+                        )}
+                        {post.sharesCount != null && (
+                          <span className="inline-flex items-center gap-1" title="Shares">
+                            <Share2 className="size-3.5" /> {post.sharesCount.toLocaleString()}
+                          </span>
+                        )}
+                        {post.analyticsSyncedAt && (
+                          <span className="text-[10px] text-muted-foreground/70">
+                            Synced{' '}
+                            {new Date(post.analyticsSyncedAt).toLocaleDateString([], {
+                              month: 'short',
+                              day: 'numeric',
+                            })}
+                          </span>
+                        )}
+                      </div>
                     )}
 
                     {(post.failedReason || post.externalUrl) && (

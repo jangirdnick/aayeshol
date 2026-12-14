@@ -88,3 +88,14 @@ export function useDeletePostMutation() {
     },
   });
 }
+
+export function useSyncAnalyticsMutation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => calendarApi.syncAnalytics(),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.calendar.all });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.posts.all });
+    },
+  });
+}

@@ -160,7 +160,7 @@ export function ToneDnaCard({
           </div>
         </CardHeader>
 
-        <CardContent className="pt-4">
+        <CardContent className="pt-0">
           {userId && (
             <div className="mb-3 flex flex-wrap items-center gap-1.5">
               <span className="text-[11px] font-medium text-muted-foreground">
@@ -248,7 +248,7 @@ export function ToneDnaCard({
               disabled={isGenerating}
               onChange={(e) => onToneDnaChange({ ...toneDna, sample_text: e.target.value })}
               placeholder="Paste a writing sample or describe your exact vibe (e.g., Direct builder-to-builder tone with short punchy sentences)..."
-              className="h-[88px] w-full resize-none rounded-lg border border-input bg-background/60 p-3 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
+              className="h-[160px] w-full resize-none rounded-lg border border-input bg-background/60 p-3 text-xs text-foreground placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50"
             />
           )}
 

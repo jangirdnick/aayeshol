@@ -54,6 +54,11 @@ export const calendarApi = {
     return unwrap(res);
   },
 
+  async syncAnalytics(): Promise<{ synced: number; failed: number }> {
+    const res = await http.post<{ synced: number; failed: number }>('/posts/analytics/sync');
+    return unwrap(res);
+  },
+
   async getPostDetail(postId: string): Promise<PostThreadDetailResponse> {
     const res = await http.get<PostThreadDetailResponse>(`/posts/${encodeURIComponent(postId)}`);
     return unwrap(res);

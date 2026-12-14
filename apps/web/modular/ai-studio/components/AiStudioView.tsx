@@ -973,7 +973,7 @@ export function AiStudioView() {
       <div className="flex-1 min-h-0 w-full p-2.5 md:p-4">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 h-full min-h-0 items-stretch">
           <div className="lg:col-span-7 flex flex-col gap-4 min-h-0">
-            <div className="lg:h-[calc(100%-150px-1rem)] min-h-0">
+            <div className="lg:h-[calc(100%-290px-1rem)] min-h-0">
               <PostComposerSection
                 selectedPlatforms={selectedPlatforms}
                 connectedPlatforms={connectedPlatforms}
