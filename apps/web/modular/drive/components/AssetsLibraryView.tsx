@@ -22,7 +22,6 @@ import { Card, CardContent } from '@/components/ui/card';
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -68,11 +67,44 @@ const STUDIO_PLATFORM_META: Record<
   youtube: { label: 'YouTube', brandId: 'YOUTUBE', hint: 'Video post' },
 };
 
+/** Link-styled-as-button classes (this project's Button has no `asChild`, so we avoid nesting <a> in <button>). */
+const LINK_BUTTON_BASE =
+  'inline-flex cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-md text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
+const LINK_BUTTON_PRIMARY = 'bg-primary text-primary-foreground hover:bg-primary/90';
+const LINK_BUTTON_OUTLINE = 'border border-border bg-background text-foreground hover:bg-muted';
+
 const PROVIDER_TO_STUDIO_PLATFORM: Partial<Record<string, AiStudioDrivePlatform>> = {
   LINKEDIN: 'linkedin',
   INSTAGRAM: 'instagram',
   YOUTUBE: 'youtube',
 };
+
+/** Raw MIME strings (e.g. application/vnd.openxmlformats-officedocument...) are unreadable in a badge. */
+const MIME_LABELS: Record<string, string> = {
+  'application/pdf': 'PDF',
+  'image/jpeg': 'JPEG',
+  'image/png': 'PNG',
+  'image/webp': 'WebP',
+  'image/gif': 'GIF',
+  'image/svg+xml': 'SVG',
+  'video/mp4': 'MP4',
+  'video/quicktime': 'MOV',
+  'video/webm': 'WebM',
+  'text/plain': 'TXT',
+  'application/msword': 'DOC',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'DOCX',
+  'application/vnd.google-apps.document': 'Google Doc',
+  'application/vnd.google-apps.presentation': 'Google Slides',
+  'application/vnd.google-apps.spreadsheet': 'Google Sheet',
+};
+
+function formatMimeType(mime: string | null | undefined): string | null {
+  if (!mime) return null;
+  const known = MIME_LABELS[mime];
+  if (known) return known;
+  const subtype = mime.split('/').pop() ?? mime;
+  return subtype.replace(/^x-/, '').toUpperCase().slice(0, 12);
+}
 
 function formatModifiedDate(value: string | null): string | null {
   if (!value) return null;
@@ -88,7 +120,7 @@ function AssetPreview({ item }: { item: DriveMediaItem }) {
 
   if (isLoading) {
     return (
-      <div className="flex h-full w-full items-center justify-center gap-2 text-xs text-muted-foreground">
+      <div className="flex h-full w-full items-center justify-center gap-2 text-xs text-white/60">
         <Loader2 className="size-4 animate-spin" />
         <span>Loading preview...</span>
       </div>
@@ -100,7 +132,7 @@ function AssetPreview({ item }: { item: DriveMediaItem }) {
       <img
         src={previewUrl}
         alt={item.name}
-        className="max-h-full max-w-full object-contain"
+        className="max-h-full max-w-full rounded-md object-contain"
         draggable={false}
       />
     );
@@ -108,14 +140,14 @@ function AssetPreview({ item }: { item: DriveMediaItem }) {
 
   const Icon = CATEGORY_META[item.category].icon;
   return (
-    <div className="flex h-full w-full flex-col items-center justify-center gap-2.5 px-6 py-10 text-center text-xs text-muted-foreground">
+    <div className="flex h-full w-full flex-col items-center justify-center gap-2.5 px-6 text-center text-xs text-white/60">
       <span className="flex size-14 items-center justify-center rounded-2xl border border-white/10 bg-white/5">
         <Icon className="size-6 opacity-70" />
       </span>
-      <span className="max-w-xs truncate font-medium text-white/80" title={item.name}>
+      <span className="max-w-xs truncate font-medium text-white/85" title={item.name}>
         {item.name}
       </span>
-      <span>Preview unavailable for this file type</span>
+      <span>Preview isn&apos;t available for this file type</span>
     </div>
   );
 }
@@ -154,8 +186,6 @@ export function AssetsLibraryView() {
   const files = React.useMemo(() => data?.pages.flatMap((page) => page.files) ?? [], [data]);
 
   // Infinite scroll: fetch the next page when the sentinel nears the viewport.
-  // (Same IntersectionObserver pattern as CalendarDayDialog, but this page
-  // scrolls with the window, so no scroll-container root is needed.)
   React.useEffect(() => {
     const sentinel = sentinelRef.current;
     if (!sentinel || !hasNextPage || isFetchingNextPage) return;
@@ -204,25 +234,32 @@ export function AssetsLibraryView() {
     ? STUDIO_PLATFORM_META[selectedStudioPlatform].label
     : null;
   const previewModifiedDate = previewItem ? formatModifiedDate(previewItem.modifiedTime) : null;
+  const previewMimeLabel = previewItem ? formatMimeType(previewItem.mimeType) : null;
+
+  const hasActiveFilters = Boolean(debouncedSearch) || category !== 'all';
+  const fileCountLabel = `${files.length}${hasNextPage ? '+' : ''} ${
+    files.length === 1 && !hasNextPage ? 'file' : 'files'
+  }`;
 
   return (
     <div className="flex min-h-full w-full flex-col">
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border/80 bg-background/95 px-4 py-3 md:px-6">
+      {/* Sticky so search + filters stay reachable while scrolling a long library */}
+      <header className="sticky top-0 z-10 flex shrink-0 flex-wrap items-center justify-between gap-3 border-b border-border/80 bg-background/90 px-4 py-3 backdrop-blur supports-backdrop-filter:bg-background/75 md:px-6">
         <div className="flex items-center gap-3">
           <h1 className="font-heading text-lg font-semibold tracking-tight text-foreground">
             Assets
           </h1>
           <Badge
             variant="outline"
-            className="shrink-0 gap-1.5 rounded-full border-border/80 bg-muted/40 px-2.5 py-0.5 text-xs font-medium text-foreground"
+            className="shrink-0 gap-1.5 rounded-full border-border/80 bg-muted/40 px-2.5 py-0.5 text-xs font-medium tabular-nums text-foreground"
           >
             <HardDrive className="size-3 text-muted-foreground" />
-            <span>{files.length} files</span>
+            <span>{fileCountLabel}</span>
           </Badge>
         </div>
 
-        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto">
-          <div className="relative min-w-0 flex-1 sm:w-64 sm:flex-none">
+        <div className="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:flex-nowrap">
+          <div className="relative min-w-0 basis-full sm:w-64 sm:basis-auto">
             <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" />
             <Input
               type="search"
@@ -230,14 +267,15 @@ export function AssetsLibraryView() {
               onChange={(e) => setSearchInput(e.target.value)}
               placeholder="Search Drive files..."
               aria-label="Search Google Drive files"
-              className="h-8 border-border/70 bg-card pl-8 pr-8 text-xs"
+              // Hide the browser's native clear icon so only our own X shows
+              className="h-9 border-border/70 bg-card pl-8 pr-8 text-xs sm:h-8 [&::-webkit-search-cancel-button]:hidden"
             />
             {searchInput && (
               <button
                 type="button"
                 onClick={() => setSearchInput('')}
                 aria-label="Clear search"
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                className="absolute right-1.5 top-1/2 flex size-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-md text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <X className="size-3.5" />
               </button>
@@ -247,7 +285,7 @@ export function AssetsLibraryView() {
           <div
             role="group"
             aria-label="Filter assets by category"
-            className="inline-flex items-center rounded-lg border border-border/70 bg-muted/30 p-0.5"
+            className="inline-flex flex-1 items-center rounded-lg border border-border/70 bg-muted/30 p-0.5 sm:flex-none"
           >
             {CATEGORY_TABS.map((tab) => (
               <button
@@ -256,7 +294,7 @@ export function AssetsLibraryView() {
                 aria-pressed={category === tab.id}
                 onClick={() => setCategory(tab.id)}
                 className={cn(
-                  'cursor-pointer rounded-md px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  'flex-1 cursor-pointer rounded-md px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:flex-none sm:py-1',
                   category === tab.id
                     ? 'bg-background text-foreground shadow-2xs'
                     : 'text-muted-foreground hover:text-foreground',
@@ -274,7 +312,7 @@ export function AssetsLibraryView() {
             onClick={() => void refetch()}
             disabled={isFetching}
             aria-label="Refresh Drive files"
-            className="h-8 cursor-pointer gap-1.5 border-border/70 text-xs"
+            className="h-9 shrink-0 gap-1.5 border-border/70 text-xs enabled:cursor-pointer disabled:cursor-not-allowed sm:h-8"
           >
             <RefreshCw className={cn('size-3.5', isFetching && 'animate-spin')} />
             <span className="hidden sm:inline">Sync</span>
@@ -282,8 +320,8 @@ export function AssetsLibraryView() {
         </div>
       </header>
 
-      <div className="flex flex-col gap-5 p-4 md:p-6">
-        {/* Screen-reader and low-vision status feedback */}
+      <div className="flex flex-col gap-5 p-4 md:p-6" aria-busy={isLoading || isFetching}>
+        {/* Screen-reader status feedback */}
         <p className="sr-only" role="status" aria-live="polite">
           {isLoading
             ? 'Loading Google Drive assets.'
@@ -317,15 +355,16 @@ export function AssetsLibraryView() {
                   variant="outline"
                   size="sm"
                   onClick={() => void refetch()}
-                  className="h-8 cursor-pointer text-xs"
+                  className="h-8 cursor-pointer gap-1.5 text-xs"
                 >
                   <RefreshCw className="size-3.5" />
                   Retry
                 </Button>
-                <Link href="/dashboard/integrations">
-                  <Button size="sm" className="h-8 cursor-pointer text-xs">
-                    Check Integrations
-                  </Button>
+                <Link
+                  href="/dashboard/integrations"
+                  className={cn(LINK_BUTTON_BASE, LINK_BUTTON_PRIMARY, 'h-8 px-3')}
+                >
+                  Check Integrations
                 </Link>
               </div>
             </CardContent>
@@ -337,16 +376,14 @@ export function AssetsLibraryView() {
                 <HardDrive className="size-5" />
               </div>
               <span className="text-sm font-medium text-foreground">
-                {debouncedSearch || category !== 'all'
-                  ? 'No matching Drive files'
-                  : 'No Drive media found'}
+                {hasActiveFilters ? 'No matching Drive files' : 'No Drive media found'}
               </span>
               <p className="max-w-sm text-xs text-muted-foreground">
-                {debouncedSearch || category !== 'all'
+                {hasActiveFilters
                   ? 'Try a different search term or category filter.'
                   : 'Connect YouTube & Drive in Integrations to browse your media library here.'}
               </p>
-              {debouncedSearch || category !== 'all' ? (
+              {hasActiveFilters ? (
                 <Button
                   type="button"
                   variant="outline"
@@ -360,10 +397,11 @@ export function AssetsLibraryView() {
                   Clear filters
                 </Button>
               ) : (
-                <Link href="/dashboard/integrations">
-                  <Button variant="outline" size="sm" className="h-8 cursor-pointer text-xs">
-                    Connect YouTube &amp; Drive
-                  </Button>
+                <Link
+                  href="/dashboard/integrations"
+                  className={cn(LINK_BUTTON_BASE, LINK_BUTTON_OUTLINE, 'h-8 px-3')}
+                >
+                  Connect YouTube &amp; Drive
                 </Link>
               )}
             </CardContent>
@@ -388,19 +426,23 @@ export function AssetsLibraryView() {
                         name={item.name}
                         category={item.category}
                         hasThumbnail={item.hasThumbnail}
-                        className="h-full w-full transition-transform duration-200 group-hover:scale-105"
+                        className="h-full w-full transition-transform duration-200 group-hover:scale-105 motion-reduce:transition-none motion-reduce:group-hover:scale-100"
                       />
                       <span className="absolute left-2 top-2 inline-flex items-center gap-1 rounded-full bg-black/75 px-2 py-0.5 text-[10px] font-medium text-white">
                         <CatIcon className="size-2.5" />
                         <span>{CATEGORY_META[item.category].label}</span>
                       </span>
-                      <span className="absolute inset-x-0 bottom-0 flex translate-y-2 items-center justify-center gap-1 bg-gradient-to-t from-black/80 to-transparent pb-2 pt-6 text-[10px] font-medium text-white opacity-0 transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100">
+                      {/* Hover hint: only on devices that can hover, so touch screens stay clean */}
+                      <span className="pointer-events-none absolute inset-x-0 bottom-0 hidden translate-y-2 items-center justify-center gap-1 bg-linear-to-t from-black/80 to-transparent pb-2 pt-6 text-[10px] font-medium text-white opacity-0 transition-all duration-200 group-hover:translate-y-0 group-hover:opacity-100 group-focus-visible:translate-y-0 group-focus-visible:opacity-100 motion-reduce:transition-none [@media(hover:hover)]:flex">
                         <Sparkles className="size-3" />
                         Open preview
                       </span>
                     </div>
                     <div className="flex flex-col gap-0.5 p-2.5">
-                      <span className="truncate text-xs font-medium text-foreground">
+                      <span
+                        className="truncate text-xs font-medium text-foreground"
+                        title={item.name}
+                      >
                         {item.name}
                       </span>
                       <span className="text-[11px] tabular-nums text-muted-foreground">
@@ -412,7 +454,7 @@ export function AssetsLibraryView() {
               })}
             </div>
 
-            {/* Infinite-scroll sentinel + status (replaces the Load more button) */}
+            {/* Infinite-scroll sentinel + status */}
             <div ref={sentinelRef} aria-hidden="true" className="h-px w-full" />
             <div
               role="status"
@@ -438,165 +480,186 @@ export function AssetsLibraryView() {
       </div>
 
       <Dialog open={Boolean(previewItem)} onOpenChange={(open) => !open && setPreviewItem(null)}>
-        <DialogContent className="flex max-h-[92dvh] w-full max-w-3xl flex-col gap-0 overflow-hidden rounded-2xl p-0">
-          {/* Header: file identity + meta badges */}
+        <DialogContent className="flex max-h-[92dvh] w-[calc(100%-1.5rem)] max-w-3xl flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:w-full">
+          {/* Header: file identity + meta */}
           <DialogHeader className="shrink-0 border-b border-border/70 px-4 py-4 pr-12 sm:px-5">
             <div className="flex items-start gap-3">
               <div className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-border bg-muted/40 text-muted-foreground">
                 <PreviewIcon className="size-4.5" />
               </div>
-              <div className="flex min-w-0 flex-col gap-1.5">
-                <DialogTitle className="truncate text-sm font-semibold" title={previewItem?.name}>
+              <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                <DialogTitle
+                  className="truncate text-left text-sm font-semibold"
+                  title={previewItem?.name}
+                >
                   {previewItem?.name}
                 </DialogTitle>
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {previewItem && (
-                    <>
+                {previewItem && (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <Badge
+                      variant="outline"
+                      className="rounded-full border-border/70 bg-muted/40 px-2 py-0 text-[10px] font-medium"
+                    >
+                      {CATEGORY_META[previewItem.category].label}
+                    </Badge>
+                    {previewMimeLabel && (
                       <Badge
                         variant="outline"
-                        className="rounded-full border-border/70 bg-muted/40 px-2 py-0 text-[10px] font-medium"
+                        className="max-w-40 rounded-full border-border/70 bg-muted/40 px-2 py-0 text-[10px] font-medium"
+                        title={previewItem.mimeType}
                       >
-                        {CATEGORY_META[previewItem.category].label}
+                        <span className="truncate">{previewMimeLabel}</span>
                       </Badge>
-                      <Badge
-                        variant="outline"
-                        className="rounded-full border-border/70 bg-muted/40 px-2 py-0 text-[10px] font-medium tabular-nums"
-                      >
-                        {formatDriveFileSize(previewItem.size)}
-                      </Badge>
-                      {previewModifiedDate && (
-                        <span className="text-[11px] tabular-nums text-muted-foreground">
-                          Modified {previewModifiedDate}
-                        </span>
-                      )}
-                    </>
-                  )}
-                </div>
-                <DialogDescription className="truncate text-[11px]" title={previewItem?.mimeType}>
-                  {previewItem?.mimeType}
-                </DialogDescription>
+                    )}
+                    <Badge
+                      variant="outline"
+                      className="rounded-full border-border/70 bg-muted/40 px-2 py-0 text-[10px] font-medium tabular-nums"
+                    >
+                      {formatDriveFileSize(previewItem.size)}
+                    </Badge>
+                    {previewModifiedDate && (
+                      <span className="text-[11px] tabular-nums text-muted-foreground">
+                        Modified {previewModifiedDate}
+                      </span>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           </DialogHeader>
 
           {previewItem && (
-            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-              {/* Preview stage: capped height so header/platform picker/footer stay visible */}
-              <div className="flex min-h-[240px] items-center justify-center bg-black/[0.97] px-2 py-2 max-h-[48dvh] overflow-hidden sm:max-h-[52dvh]">
+            // Stacked column: preview on top, platform picker below. Scrolls as one on short screens.
+            <div className="flex min-h-0 flex-1 flex-row overflow-hidden">
+              {/* Preview stage: fixed height so the image can never push the picker/footer off-screen */}
+              <div className="flex h-[38dvh] min-h-50 w-1/2 shrink-0 justify-center  overflow-hidden bg-black/97 p-3 sm:h-[44dvh]">
                 <AssetPreview item={previewItem} />
               </div>
 
-              {/* Platform picker: which AI Studio platform this asset is for */}
-              <div className="flex shrink-0 flex-col gap-2.5 border-t border-border/70 px-4 py-4 sm:px-5">
-                <div className="flex flex-wrap items-baseline justify-between gap-1">
-                  <span className="text-xs font-medium text-foreground">Use in AI Studio for</span>
-                  <span className="text-[11px] text-muted-foreground">
-                    {isLoadingAccounts
-                      ? 'Checking connected platforms...'
-                      : connectedStudioPlatforms.length === 0
-                        ? 'No platform connected yet'
-                        : 'Media attaches to the selected platform card'}
-                  </span>
-                </div>
-                <div
-                  role="radiogroup"
-                  aria-label="Platform to use this asset for in AI Studio"
-                  className="grid grid-cols-3 gap-2"
-                >
-                  {AI_STUDIO_DRIVE_PLATFORMS.map((platform) => {
-                    const meta = STUDIO_PLATFORM_META[platform];
-                    const isConnected = connectedStudioPlatforms.includes(platform);
-                    const isSelected = selectedStudioPlatform === platform;
-                    return (
-                      <button
-                        key={platform}
-                        type="button"
-                        role="radio"
-                        aria-checked={isSelected}
-                        aria-label={`${meta.label}${isConnected ? '' : ' (not connected)'}`}
-                        disabled={isLoadingAccounts || !isConnected}
-                        onClick={() => setSelectedStudioPlatform(platform)}
-                        className={cn(
-                          'flex cursor-pointer flex-col items-center gap-1.5 rounded-xl border px-2 py-3 text-center transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-45 sm:flex-row sm:text-left',
-                          isSelected
-                            ? 'border-foreground/50 bg-foreground/[0.06] shadow-xs'
-                            : 'border-border/70 bg-muted/20 hover:border-border hover:bg-muted/40',
-                        )}
+              {/* Platform picker */}
+              <div className="flex shrink-0 flex-col justify-between gap-3 px-4 py-4 sm:px-5">
+                <div className="flex flex-col gap-4">
+                  <div className="flex flex-wrap items-baseline justify-between gap-1">
+                    <span className="text-xs font-medium text-foreground">
+                      Use in AI Studio for
+                    </span>
+                    <span className="text-[11px] text-muted-foreground">
+                      {isLoadingAccounts
+                        ? 'Checking connected platforms...'
+                        : connectedStudioPlatforms.length === 0
+                          ? 'No platform connected yet'
+                          : 'Media attaches to the selected platform'}
+                    </span>
+                  </div>
+                  <div
+                    role="radiogroup"
+                    aria-label="Platform to use this asset for in AI Studio"
+                    className="grid grid-cols-1 gap-2"
+                  >
+                    {AI_STUDIO_DRIVE_PLATFORMS.map((platform) => {
+                      const meta = STUDIO_PLATFORM_META[platform];
+                      const isConnected = connectedStudioPlatforms.includes(platform);
+                      const isSelected = selectedStudioPlatform === platform;
+                      return (
+                        <button
+                          key={platform}
+                          type="button"
+                          role="radio"
+                          aria-checked={isSelected}
+                          aria-label={`${meta.label}${isConnected ? '' : ' (not connected)'}`}
+                          disabled={isLoadingAccounts || !isConnected}
+                          onClick={() => setSelectedStudioPlatform(platform)}
+                          className={cn(
+                            'relative flex flex-col enabled:cursor-pointer items-center gap-1.5 rounded-xl border px-2 py-3 text-center transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-45 sm:flex-row sm:gap-2.5 sm:px-3 sm:text-left',
+                            isSelected
+                              ? 'border-foreground/50 bg-foreground/6 shadow-xs'
+                              : 'border-border/70 bg-muted/20 hover:border-border hover:bg-muted/40',
+                          )}
+                        >
+                          <PlatformBrandIcon
+                            platform={meta.brandId}
+                            className="size-8 shrink-0 rounded-md"
+                          />
+                          <span className="flex min-w-0 flex-col items-center gap-0.5 sm:items-start">
+                            <span className="max-w-full truncate text-xs font-medium text-foreground">
+                              {meta.label}
+                            </span>
+                            <span className="max-w-full truncate text-[10px] text-muted-foreground">
+                              {isLoadingAccounts
+                                ? 'Checking...'
+                                : isConnected
+                                  ? meta.hint
+                                  : 'Not connected'}
+                            </span>
+                          </span>
+                          {isSelected && (
+                            <span className="absolute right-1.5 top-1.5 flex size-4 items-center justify-center rounded-full bg-primary text-primary-foreground sm:static sm:ml-auto sm:shrink-0">
+                              <Check className="size-2.5" />
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  {!isLoadingAccounts && connectedStudioPlatforms.length === 0 && (
+                    <p className="text-[11px] text-muted-foreground">
+                      Connect a platform to use this asset.{' '}
+                      <Link
+                        href="/dashboard/integrations"
+                        onClick={() => setPreviewItem(null)}
+                        className="font-medium text-foreground underline underline-offset-2 hover:no-underline"
                       >
-                        <PlatformBrandIcon platform={meta.brandId} className="size-8 rounded-md" />
-                        <span className="flex min-w-0 flex-1 flex-col items-center gap-0.5 sm:items-start">
-                          <span className="truncate text-xs font-medium text-foreground">
-                            {meta.label}
-                          </span>
-                          <span className="text-[10px] text-muted-foreground">
-                            {isLoadingAccounts
-                              ? 'Checking...'
-                              : isConnected
-                                ? meta.hint
-                                : 'Not connected'}
-                          </span>
-                        </span>
-                        {isSelected && (
-                          <span className="flex size-4 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground">
-                            <Check className="size-2.5" />
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
+                        Go to Integrations
+                      </Link>
+                    </p>
+                  )}
                 </div>
-                {!isLoadingAccounts && connectedStudioPlatforms.length === 0 && (
-                  <p className="text-[11px] text-muted-foreground">
-                    Connect a platform first.{' '}
-                    <Link
-                      href="/dashboard/integrations"
-                      onClick={() => setPreviewItem(null)}
-                      className="font-medium text-foreground underline underline-offset-2 hover:no-underline"
+
+                {/* Footer: pinned; primary action on top on mobile */}
+                <DialogFooter className="mt-4 shrink-0 flex-col-reverse gap-2 border-t border-border/70 bg-card -3.5 sm:flex-row sm:items-center">
+                  {previewItem && (
+                    <a
+                      href={`https://drive.google.com/file/d/${encodeURIComponent(previewItem.id)}/view`}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={cn(
+                        LINK_BUTTON_BASE,
+                        LINK_BUTTON_OUTLINE,
+                        'h-9 w-full px-3 sm:w-auto sm:shrink-0',
+                      )}
                     >
-                      Go to Integrations
+                      <ArrowUpRight className="size-3.5" />
+                      Open in Drive
+                    </a>
+                  )}
+                  <span className="hidden flex-1 sm:block" />
+                  {selectedStudioPlatform ? (
+                    <Link
+                      href={previewHref}
+                      onClick={() => setPreviewItem(null)}
+                      className={cn(
+                        LINK_BUTTON_BASE,
+                        LINK_BUTTON_PRIMARY,
+                        'h-9 w-full px-4 sm:w-auto',
+                      )}
+                    >
+                      <Sparkles className="size-3.5" />
+                      Use in AI Studio · {selectedPlatformLabel}
                     </Link>
-                  </p>
-                )}
+                  ) : (
+                    <Button
+                      size="sm"
+                      disabled
+                      className="h-9 w-full gap-1.5 text-xs disabled:cursor-not-allowed sm:w-auto"
+                    >
+                      <Sparkles className="size-3.5" />
+                      Use in AI Studio
+                    </Button>
+                  )}
+                </DialogFooter>
               </div>
             </div>
           )}
-
-          {/* Footer: Drive link + primary action (stays pinned, stacks on mobile) */}
-          <DialogFooter className="mt-0 shrink-0 flex-col-reverse gap-2 border-t border-border/70 bg-card px-4 py-3.5 sm:flex-row sm:items-center sm:px-5">
-            {previewItem && (
-              <a
-                href={`https://drive.google.com/file/d/${encodeURIComponent(previewItem.id)}/view`}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-md border border-border bg-background px-3 text-xs font-medium text-foreground transition-colors hover:bg-muted focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring sm:w-auto sm:shrink-0"
-              >
-                <ArrowUpRight className="size-3.5" />
-                Open in Drive
-              </a>
-            )}
-            <span className="hidden flex-1 sm:block" />
-            {selectedStudioPlatform ? (
-              <Link
-                href={previewHref}
-                onClick={() => setPreviewItem(null)}
-                className="w-full sm:w-auto"
-              >
-                <Button size="sm" className="h-9 w-full cursor-pointer gap-1.5 text-xs sm:w-auto">
-                  <Sparkles className="size-3.5" />
-                  Use in AI Studio · {selectedPlatformLabel}
-                </Button>
-              </Link>
-            ) : (
-              <Button
-                size="sm"
-                disabled
-                className="h-9 w-full cursor-pointer gap-1.5 text-xs sm:w-auto"
-              >
-                <Sparkles className="size-3.5" />
-                Use in AI Studio
-              </Button>
-            )}
-          </DialogFooter>
         </DialogContent>
       </Dialog>
     </div>

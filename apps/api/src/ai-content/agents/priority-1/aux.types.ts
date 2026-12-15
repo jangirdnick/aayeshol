@@ -92,8 +92,15 @@ export type AuxOutput = z.infer<typeof AuxOutputSchema>;
 export interface ModelTier {
   readonly id: string;
   readonly name: string;
-  readonly provider: 'groq' | 'google' | 'openrouter' | 'custom';
-  readonly model: LanguageModel;
+  readonly provider: 'google' | 'openrouter' | 'custom';
+  /** Static model instance (custom tiers). Ignored when createModel is set. */
+  readonly model?: LanguageModel;
+  /** Factory creating a fresh client from the provider key pool's current key. */
+  readonly createModel?: () => LanguageModel | null;
+  /** Marks the current API key rate-limited. Returns true when another key is usable. */
+  readonly onRateLimit?: (error: unknown) => boolean;
+  /** Human-readable current key label for logs, e.g. "key 2/3". */
+  readonly keyLabel?: () => string;
 }
 
 /**

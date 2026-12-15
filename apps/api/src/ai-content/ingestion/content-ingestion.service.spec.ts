@@ -1,23 +1,15 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { ContentIngestionService } from './content-ingestion.service.js';
-import type { UrlScraperService } from './url-scraper.service.js';
 import type { MediaVisionService } from './media-vision.service.js';
 import type { DriveService, RetrievedTempDriveMedia } from '../../drive/drive.service.js';
 
-describe('Phase 5 — ContentIngestionService + Drive TTL Cleanup', () => {
-  let urlScraper: UrlScraperService;
+describe('Phase 5 — ContentIngestionService + Drive TTL Cleanup (URL ingestion Coming Soon)', () => {
   let mediaVision: MediaVisionService;
   let driveService: DriveService;
   let service: ContentIngestionService;
 
   beforeEach(() => {
-    urlScraper = {
-      scrapeUrl: vi.fn().mockResolvedValue('Scraped text'),
-    } as unknown as UrlScraperService;
-
     mediaVision = {
-      analyzeScreenshotTone: vi.fn().mockResolvedValue('Tone analysis'),
-      analyzeMediaAsset: vi.fn().mockResolvedValue('Media summary'),
       analyzeDriveMediaBuffer: vi.fn().mockResolvedValue('Drive vision analysis'),
     } as unknown as MediaVisionService;
 
@@ -25,7 +17,7 @@ describe('Phase 5 — ContentIngestionService + Drive TTL Cleanup', () => {
       downloadToTempFile: vi.fn(),
     } as unknown as DriveService;
 
-    service = new ContentIngestionService(urlScraper, mediaVision, driveService);
+    service = new ContentIngestionService(mediaVision, driveService);
   });
 
   it('ingests Tone DNA Google Drive file IDs and always runs temp cleanup()', async () => {
@@ -83,5 +75,41 @@ describe('Phase 5 — ContentIngestionService + Drive TTL Cleanup', () => {
 
     expect(cleanupMock).toHaveBeenCalledTimes(1);
     expect(summaries[0]).toContain('diagram.png');
+  });
+
+  it('ignores structured Tone DNA reference/screenshot URLs (Coming Soon) but keeps sample text', async () => {
+    const output = await service.ingestToneDna(
+      {
+        reference_urls: ['https://www.youtube.com/watch?v=abc123'],
+        screenshot_urls: ['https://cdn.example.com/shot.png'],
+        sample_text: 'My punchy voice',
+      },
+      'user-123',
+    );
+
+    expect(output).toContain('My punchy voice');
+    expect(output).not.toContain('youtube.com');
+    expect(output).not.toContain('cdn.example.com');
+  });
+
+  it('marks array-shorthand URL items as Coming Soon instead of fetching them', async () => {
+    const output = await service.ingestToneDna(
+      ['https://www.instagram.com/reel/XYZ/', 'plain sample sentence here'] as never,
+      'user-123',
+    );
+
+    expect(output).toContain('URL Coming Soon');
+    expect(output).toContain('plain sample sentence here');
+  });
+
+  it('ignores attached media URLs (Coming Soon)', async () => {
+    const summaries = await service.analyzeAttachedMedia(
+      ['https://www.youtube.com/watch?v=abc123', 'https://cdn.example.com/clip.mp4'],
+      [],
+      'user-123',
+    );
+
+    expect(summaries).toEqual([]);
+    expect(mediaVision.analyzeDriveMediaBuffer).not.toHaveBeenCalled();
   });
 });

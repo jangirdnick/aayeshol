@@ -28,7 +28,7 @@ export const LinkedInOutputSchema = z.object({
 /**
  * Priority 2: LinkedinAgent — LinkedIn B2B Copywriting Specialist
  *
- * Cascades Google Gemini (1st) -> Groq (2nd) -> OpenRouter (3rd) via the shared
+ * Cascades Google Gemini (1st, key-rotated) -> OpenRouter SECOND (text) -> OpenRouter FIRST via the shared
  * generation cascade (explicit temperature/limits/timeout, one quality-repair
  * retry per tier), and saves results + telemetry into CLS RAM.
  */

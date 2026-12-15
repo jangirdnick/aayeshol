@@ -23,6 +23,7 @@ import {
   parseAiStudioDrivePlatform,
 } from '@/modular/drive/utils/ai-studio-link.util';
 import { stripHtmlToText } from '@/components/ui/rich-text-editor';
+import { consumeAnalyticsHandoff } from '@/lib/analytics-handoff';
 import { parseStudioApiError, type StudioApiError } from '../utils/ai-studio-error.util';
 import {
   clearAiStudioDraft,
@@ -49,6 +50,8 @@ import { PostComposerSection } from './PostComposerSection';
 import { ToneDnaCard } from './ToneDnaCard';
 import { AiConversationSection } from './AiConversationSection';
 import { StudioCelebrationDialog, type StudioCelebrationState } from './StudioCelebrationDialog';
+import { StudioProcessDialog, type StudioProcessState } from './StudioProcessDialog';
+import { AiPipelineDialog, type AiPipelineState } from './AiPipelineDialog';
 
 function createDefaultPlatformPosts(): PlatformPostsMap {
   return {
@@ -135,6 +138,8 @@ export function AiStudioView() {
   const [apiErrors, setApiErrors] = React.useState<StudioApiError[]>([]);
   const [publishNotice, setPublishNotice] = React.useState<string | null>(null);
   const [celebration, setCelebration] = React.useState<StudioCelebrationState | null>(null);
+  const [pipelineState, setPipelineState] = React.useState<AiPipelineState | null>(null);
+  const [processState, setProcessState] = React.useState<StudioProcessState | null>(null);
 
   // Restore persisted AI Studio draft when navigating back via client-side routing;
   // clears stale draft on full page refresh or when userId changes.
@@ -161,6 +166,83 @@ export function AiStudioView() {
       }
     }
   }, [userId, postIdParam]);
+
+  // Apply a Dashboard Platform Report handoff ("Use in AI Studio"): remix a
+  // top post for its own platform, repurpose it for another platform, or add
+  // it to Tone DNA as a voice sample. Consumed exactly once from sessionStorage.
+  const analyticsHandoffAppliedRef = React.useRef(false);
+  React.useEffect(() => {
+    if (!userId || !hasLoadedAccounts || analyticsHandoffAppliedRef.current) return;
+    const handoff = consumeAnalyticsHandoff();
+    if (!handoff) return;
+    analyticsHandoffAppliedRef.current = true;
+
+    const sourceLabel =
+      PLATFORM_POST_RULES[handoff.sourcePlatform]?.label ?? handoff.sourcePlatform;
+    const metricBits = [
+      handoff.metrics.likes !== null ? `${handoff.metrics.likes.toLocaleString()} likes` : null,
+      handoff.metrics.comments !== null
+        ? `${handoff.metrics.comments.toLocaleString()} comments`
+        : null,
+      handoff.metrics.shares !== null ? `${handoff.metrics.shares.toLocaleString()} shares` : null,
+      handoff.metrics.saves !== null ? `${handoff.metrics.saves.toLocaleString()} saves` : null,
+      handoff.metrics.views !== null ? `${handoff.metrics.views.toLocaleString()} views` : null,
+    ].filter(Boolean);
+    const metricSummary = metricBits.length ? ` (${metricBits.join(', ')})` : '';
+
+    const appendToneSample = () => {
+      const sample = `--- ${sourceLabel} post${metricSummary} ---\n${handoff.content}`;
+      setToneDna((prev) => ({
+        ...prev,
+        sample_text: prev.sample_text?.trim()
+          ? `${prev.sample_text.trimEnd()}\n\n${sample}`
+          : sample,
+      }));
+    };
+
+    if (handoff.intent === 'tone-sample') {
+      appendToneSample();
+      setPublishNotice(
+        `Added your top ${sourceLabel} post to Tone DNA as a voice sample. It will shape every generation until you remove it.`,
+      );
+      return;
+    }
+
+    const target = handoff.targetPlatform;
+    const targetLabel = PLATFORM_POST_RULES[target]?.label ?? target;
+    const sourceText = stripHtmlToText(handoff.content).trim() || handoff.content;
+
+    setEditingContext(null);
+    setPlatformPosts((prev) => {
+      const list = prev[target] ?? [];
+      const first = list[0] ?? { id: `${target}-1`, content: '', mediaUrl: '', scheduledAt: '' };
+      return {
+        ...prev,
+        [target]: [{ ...first, content: sourceText }, ...list.slice(1)],
+      };
+    });
+    setCustomInstructions(
+      handoff.intent === 'remix'
+        ? `Create a new ${targetLabel} post inspired by my top-performing ${sourceLabel} post${metricSummary}. Keep what worked (hook, structure, voice) and write a fresh variation on a similar theme — do not copy it verbatim.\n\nSource post:\n${sourceText}`
+        : `Adapt my top-performing ${sourceLabel} post${metricSummary} into a new ${targetLabel} post. Preserve the core idea and voice, but rewrite it natively for the ${targetLabel} format and audience.\n\nSource post:\n${sourceText}`,
+    );
+    appendToneSample();
+
+    if (connectedPlatforms.includes(target)) {
+      setSelectedPlatforms([target]);
+      setFormError(null);
+      setPublishNotice(
+        handoff.intent === 'remix'
+          ? `Remixing your top ${sourceLabel} post for ${targetLabel} — source placed in the composer, press Generate for a fresh variation.`
+          : `Repurposing your top ${sourceLabel} post for ${targetLabel} — source placed in the ${targetLabel} composer as reference.`,
+      );
+    } else {
+      setFormError({
+        target: 'workspace',
+        message: `Loaded your top ${sourceLabel} post as a ${targetLabel} reference. Connect ${targetLabel} in Integrations to publish to it.`,
+      });
+    }
+  }, [userId, hasLoadedAccounts, connectedPlatforms]);
 
   // Persist AI Studio draft state in localStorage across client-side route navigation
   React.useEffect(() => {
@@ -369,6 +451,18 @@ export function AiStudioView() {
   } = useGenerateAiContentMutation({
     onError: (err) => {
       pushApiError(err, 'ai-content');
+      setPipelineState((prev: AiPipelineState | null) =>
+        prev?.open
+          ? {
+              ...prev,
+              status: 'error',
+              errorMessage:
+                err instanceof Error
+                  ? err.message
+                  : 'The AI pipeline could not complete. Please try again.',
+            }
+          : prev,
+      );
     },
     onSuccess: (response) => {
       if (!response.success || !response.data) return;
@@ -427,6 +521,9 @@ export function AiStudioView() {
       });
 
       setFormError(null);
+      setPipelineState((prev: AiPipelineState | null) =>
+        prev?.open ? { ...prev, status: 'success' } : prev,
+      );
     },
   });
 
@@ -590,6 +687,14 @@ export function AiStudioView() {
       return;
     }
 
+    setProcessState({
+      open: true,
+      kind: 'publish',
+      status: 'running',
+      title: 'Publishing post...',
+      subtitle: 'Sending your content to the selected platforms.',
+    });
+
     publishPostsMutation.mutate(parsed.data, {
       onSuccess: (res) => {
         // Sync persisted DB postId back into platformPosts for FAILED / SCHEDULED items
@@ -647,16 +752,33 @@ export function AiStudioView() {
         if (res.scheduledCount > 0) parts.push(`${res.scheduledCount} scheduled`);
         if (parts.length > 0) {
           setPublishNotice(parts.join(' • '));
-          setCelebration({
+          setProcessState({
             open: true,
-            kind: res.liveCount > 0 ? 'publish' : 'schedule',
-            title: res.liveCount > 0 ? 'Published Live!' : 'Scheduled Successfully!',
+            kind: 'publish',
+            status: 'success',
+            title: res.liveCount > 0 ? 'Published live!' : 'Scheduled successfully!',
             subtitle: parts.join(' • '),
+          });
+        } else {
+          setProcessState({
+            open: true,
+            kind: 'publish',
+            status: 'error',
+            title: 'Publish did not complete',
+            subtitle: 'No posts were published or scheduled. Check errors and try again.',
           });
         }
       },
       onError: (err) => {
         pushApiError(err, 'posts');
+        setProcessState({
+          open: true,
+          kind: 'publish',
+          status: 'error',
+          title: 'Publish failed',
+          subtitle:
+            err instanceof Error ? err.message : 'Could not publish posts. Please try again.',
+        });
       },
     });
   };
@@ -752,20 +874,38 @@ export function AiStudioView() {
     };
 
     if (editingContext?.status === 'DRAFT') {
+      setProcessState({
+        open: true,
+        kind: 'draft',
+        status: 'running',
+        title: 'Saving draft...',
+        subtitle: 'Updating your draft and AI Studio context.',
+      });
       updateDraftMutation.mutate(
         { id: editingContext.draftGroupId, payload: payloadWithContext },
         {
           onSuccess: () => {
             setPublishNotice('Draft updated successfully');
-            setCelebration({
+            setProcessState({
               open: true,
               kind: 'draft',
-              title: 'Draft Updated!',
+              status: 'success',
+              title: 'Draft updated!',
               subtitle: 'Your post changes have been saved to your drafts.',
             });
           },
           onError: (err) => {
             pushApiError(err, 'drafts');
+            setProcessState({
+              open: true,
+              kind: 'draft',
+              status: 'error',
+              title: 'Draft save failed',
+              subtitle:
+                err instanceof Error
+                  ? err.message
+                  : 'Could not update the draft. Please try again.',
+            });
           },
         },
       );
@@ -776,6 +916,13 @@ export function AiStudioView() {
       const targetPlatform = selectedPlatforms[0];
       const targetItem = (platformPosts[targetPlatform] ?? [])[0];
       if (targetItem) {
+        setProcessState({
+          open: true,
+          kind: 'draft',
+          status: 'running',
+          title: 'Saving changes...',
+          subtitle: 'Updating your scheduled post content and timing.',
+        });
         updatePostMutation.mutate(
           {
             postId: editingContext.postId,
@@ -793,15 +940,26 @@ export function AiStudioView() {
             onSuccess: (updated) => {
               setEditingContext((prev) => (prev ? { ...prev, status: updated.status } : prev));
               setPublishNotice('Post updated successfully');
-              setCelebration({
+              setProcessState({
                 open: true,
-                kind: updated.status === 'SCHEDULED' ? 'schedule' : 'draft',
-                title: 'Post Updated!',
+                kind: 'draft',
+                status: 'success',
+                title: 'Post updated!',
                 subtitle: 'Your post schedule and content have been updated.',
               });
             },
             onError: (err) => {
               pushApiError(err, 'posts');
+              setProcessState({
+                open: true,
+                kind: 'draft',
+                status: 'error',
+                title: 'Update failed',
+                subtitle:
+                  err instanceof Error
+                    ? err.message
+                    : 'Could not update the post. Please try again.',
+              });
             },
           },
         );
@@ -809,18 +967,35 @@ export function AiStudioView() {
       }
     }
 
+    setProcessState({
+      open: true,
+      kind: 'draft',
+      status: 'running',
+      title: 'Saving draft...',
+      subtitle: 'Storing your post content and AI Studio context safely.',
+    });
+
     saveDraftMutation.mutate(payloadWithContext, {
       onSuccess: () => {
         setPublishNotice('Draft saved successfully');
-        setCelebration({
+        setProcessState({
           open: true,
           kind: 'draft',
-          title: 'Saved as Draft!',
+          status: 'success',
+          title: 'Saved as draft!',
           subtitle: 'Your post and threads are safely stored in your drafts.',
         });
       },
       onError: (err) => {
         pushApiError(err, 'drafts');
+        setProcessState({
+          open: true,
+          kind: 'draft',
+          status: 'error',
+          title: 'Draft save failed',
+          subtitle:
+            err instanceof Error ? err.message : 'Could not save the draft. Please try again.',
+        });
       },
     });
   };
@@ -934,6 +1109,10 @@ export function AiStudioView() {
       return;
     }
 
+    setPipelineState({
+      open: true,
+      status: 'running',
+    });
     mutate(parsed.data);
   };
 
@@ -961,7 +1140,10 @@ export function AiStudioView() {
         apiErrors={apiErrors}
         onDismissApiError={(id) => setApiErrors((prev) => prev.filter((item) => item.id !== id))}
         onClearApiErrors={() => setApiErrors([])}
-        onCancelGeneration={cancel}
+        onCancelGeneration={() => {
+          cancel();
+          setPipelineState(null);
+        }}
         onPost={handlePublishPosts}
         onSaveDraft={handleSaveDraft}
         onReset={handleReset}
@@ -973,7 +1155,7 @@ export function AiStudioView() {
       <div className="flex-1 min-h-0 w-full p-2.5 md:p-4">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 h-full min-h-0 items-stretch">
           <div className="lg:col-span-7 flex flex-col gap-4 min-h-0">
-            <div className="lg:h-[calc(100%-150px-1rem)] min-h-0">
+            <div className="lg:h-[calc(100%-290px-1rem)] min-h-0">
               <PostComposerSection
                 selectedPlatforms={selectedPlatforms}
                 connectedPlatforms={connectedPlatforms}
@@ -1023,6 +1205,8 @@ export function AiStudioView() {
         </div>
       </div>
 
+      <AiPipelineDialog state={pipelineState} onClose={() => setPipelineState(null)} />
+      <StudioProcessDialog state={processState} onClose={() => setProcessState(null)} />
       <StudioCelebrationDialog state={celebration} onClose={() => setCelebration(null)} />
     </div>
   );

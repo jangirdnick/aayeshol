@@ -5,7 +5,6 @@ import { PrismaModule } from '../prisma/prisma.module.js';
 import { AIContentController } from './ai-content.controller.js';
 import { AIContentService } from './ai-content.service.js';
 import { AiContentContextService } from './context/ai-context.service.js';
-import { UrlScraperService } from './ingestion/url-scraper.service.js';
 import { MediaVisionService } from './ingestion/media-vision.service.js';
 import { ContentIngestionService } from './ingestion/content-ingestion.service.js';
 import { AuxContextAgent } from './agents/priority-1/aux.agent.js';
@@ -24,7 +23,6 @@ import { SchedulerAgent } from './agents/priority-3/scheduler.agent.js';
   providers: [
     AIContentService,
     AiContentContextService,
-    UrlScraperService,
     MediaVisionService,
     ContentIngestionService,
     AuxContextAgent,

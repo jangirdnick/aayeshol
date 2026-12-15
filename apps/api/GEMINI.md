@@ -10,7 +10,7 @@ The backend is a production-grade, containerized NestJS 11 application running o
 
 - **Authentication & Authorization**: 2-step OTP flow (Registration, Login, Password Reset), short-lived JWT access tokens (8m), HTTP-only cookie refresh tokens (7h), UUIDv4 challenge IDs, and Redis-backed session caching with PostgreSQL fallback.
 - **Social OAuth & Media Integrations**: Multi-platform account linking (LinkedIn, X / Twitter, Meta / Instagram, YouTube + Google Drive via unified Google OAuth) using Passport.js OAuth 2.0 / PKCE, encrypted credential storage (AES-256-GCM), and user profile/avatar synchronization.
-- **AI Content Assistant & AI Studio**: Powered by Vercel AI SDK (`ai` v7), `@ai-sdk/google` (Gemini), `@ai-sdk/groq` (Groq LPU), and `@ai-sdk/openai` (OpenRouter) executing platform-tailored prompt templates, character constraints, thread generation, and multi-platform syndication modes.
+- **AI Content Assistant & AI Studio**: Powered by Vercel AI SDK (`ai` v7), `@ai-sdk/google` (Gemini), and `@ai-sdk/openai` (OpenRouter) — Groq removed, no longer used anywhere in the pipeline executing platform-tailored prompt templates, character constraints, thread generation, and multi-platform syndication modes.
 - **Media Ingestion & Streaming**: Google Drive media provider streaming high-resolution images/videos directly to background workers without overloading memory.
 - **Post Scheduling & Queue Delivery Engine**: Background job processing via Redis and BullMQ, handling retry logic, exponential backoff, rate limits, and failure recovery.
 - **Transactional Notifications**: Email notifications via Resend alerting authors of publication outcomes and verification codes.
@@ -43,8 +43,8 @@ apps/api/
 │   │   ├── dto/                     # AiGenerationPayloadDto (base_content, platforms, tone_dna, language, media_urls, timezone)
 │   │   ├── ingestion/               # Multimodal Content Ingestion Layer
 │   │   │   ├── content-ingestion.service.ts  # Unified facade: ingestToneDna() + analyzeAttachedMedia()
-│   │   │   ├── url-scraper.service.ts        # Fetches & strips HTML from post/article URLs (6s timeout)
-│   │   │   └── media-vision.service.ts       # Vision analysis: OpenRouter (primary) → Google Gemini (fallback)
+│   │   │   ├── url-scraper.service.ts        # Fetches & strips HTML from post/article URLs (6s timeout, og-meta first)
+│   │   │   └── media-vision.service.ts       # Vision analysis: key-pooled OpenRouter (image) / Gemini (video+doc first)
 │   │   ├── prompts/                 # Platform prompt builder functions (*.prompt.ts)
 │   │   │   ├── system.prompt.ts     # Universal system persona + tone_dna/master_title injection
 │   │   │   ├── x.prompt.ts          # Twitter-specific user prompt builder
@@ -52,6 +52,7 @@ apps/api/
 │   │   │   ├── instagram.prompt.ts  # Instagram-specific user prompt builder
 │   │   │   ├── youtube.prompt.ts    # YouTube-specific user prompt builder
 │   │   │   └── templates/           # Raw prompt text templates (*.prompt.txt)
+│   ├── utils/                     # Key pools + provider factories, refusal detection, structured text fallback, error sanitization
 │   │   ├── types/                   # PromptContext, GeneratedPlatformPost, AiGenerationResponse
 │   │   ├── ai-content.controller.ts # /ai-content HTTP endpoints (POST /generate)
 │   │   ├── ai-content.module.ts     # NestJS AI Content feature module registering all agents
@@ -74,6 +75,7 @@ apps/api/
 │   │   ├── drafts.controller.ts     # REST endpoints (/api/drafts/*)
 │   │   ├── drafts.service.ts        # Prisma SocialPost (status: DRAFT) persistence
 │   │   └── drafts.module.ts
+│   ├── dashboard/                   # Platform Report analytics (live platform APIs, per-platform breakdowns)
 │   ├── drive/                       # Google Drive Media Browser & Ephemeral TTL Cache
 │   │   ├── dto/                     # DriveFilesQueryDto, DriveFileIdParamDto
 │   │   ├── drive.controller.ts      # GET /api/drive/files, /api/drive/files/:id/preview
@@ -89,7 +91,7 @@ apps/api/
 │   ├── posts/                       # Live & BullMQ Scheduled Publishing + Calendar Engine
 │   │   ├── dto/                     # PublishPostsDto, CalendarQueryDto, CalendarDayQueryDto
 │   │   ├── publishers/              # Platform adapters (LinkedIn, X/Twitter, Instagram, YouTube)
-│   │   ├── utils/                   # Signed media proxy token & URL helpers
+│   │   ├── utils/                   # Signed media proxy token, URL media download/page-link guards (url-media.util.ts)
 │   │   ├── posts.controller.ts      # /api/posts/publish, /api/posts/media-proxy/:token, /api/posts/calendar/*
 │   │   ├── posts.processor.ts       # BullMQ worker executing delayed scheduled posts
 │   │   ├── posts.service.ts         # Immediate & scheduled publishing, calendar aggregations & day pagination
@@ -156,6 +158,11 @@ apps/api/
 - **Profile & Avatar Sync**:
   - User avatar and account display name are fetched during the OAuth callback and synced to PostgreSQL.
   - Next.js image domains are configured to load LinkedIn/Twitter/Meta avatars securely.
+- **Token freshness**: `SocialService.getDecryptedTokens()` auto-refreshes expired/expiring (<5 min) YouTube/X access tokens inline (persisting the new pair) so dashboard/publishers never call platforms with dead tokens. The 6h `SocialTokenRefreshService` sweep remains for proactive renewal + expiry alerts; auto-refresh providers = YouTube only (X paused). LinkedIn/Instagram rely on the 72h/24h expiry alert emails.
+- **YouTube consent params**: the strategy overrides `authorizationParams()` to always send `access_type=offline`, `prompt=consent`, and `include_granted_scopes=true` — without these, reconnects may keep the originally granted scope subset (missing `yt-analytics.readonly`) and skip issuing a refresh token.
+- **LinkedIn connections scope is opt-in**: `r_1st_connections_size` is NOT in the default scopes (LinkedIn rejects the whole auth flow if the scope is not authorized in the portal). After enabling it in the Developer Portal, set `LINKEDIN_EXTRA_SCOPES=r_1st_connections_size` and reconnect.
+- **Callback URLs**: all strategies normalize callback env values (strips quotes, trailing comments, trailing slash) via `normalizeOAuthCallbackUrl()` in `social.constants.ts`, and log the resolved callback URL at startup. Production must load `.env.production` (`NODE_ENV=production` → envFilePath in `app.module.ts`) and the exact production callback URIs must be registered in Google Cloud Console / LinkedIn Developer Portal.
+- **URL media at publish time**: Instagram/YouTube accept direct media URLs natively; LinkedIn downloads direct image URLs via `posts/utils/url-media.util.ts`; social _page_ URLs (watch/reel/post links) are rejected with an actionable error everywhere. X is Coming Soon — no URL work applied there.
 
 ---
 
@@ -184,7 +191,7 @@ The AI Content module powers the **AI Studio** using an orchestrated **3-Priorit
 │                    AuxContextAgent                             │
 │  Input: base_content + tone_dna (URLs / screenshots / samples) │
 │  Output: master_title + tone_dna object + core_angles          │
-│  Model: Groq LPU (qwen/qwen3.8-27b) → OpenRouter (2 fallbacks)│
+│  Model: OpenRouter FIRST → OpenRouter SECOND → Gemini (key-rotated)│
 │  Result → setPriority1Output() → CLS RAM                       │
 └────────────────────────────┬───────────────────────────────────┘
                              │
@@ -225,12 +232,12 @@ The AI Content module powers the **AI Studio** using an orchestrated **3-Priorit
 
 #### 2. Model Tiering & Fallback Strategy
 
-| Stage                  | Agent                                                       | Primary Model                                                               | Fallback                                                           | Rationale                                                                                                                              |
-| :--------------------- | :---------------------------------------------------------- | :-------------------------------------------------------------------------- | :----------------------------------------------------------------- | :------------------------------------------------------------------------------------------------------------------------------------- |
-| **Priority 1**         | `AuxContextAgent`                                           | OpenRouter: `OPENAI_SECOUND_AI_MODEL` (`nvidia/nemotron-3.5-super-vl:free`) | OpenRouter: `OPENAI_FIRST_AI_MODEL`                                | Vision-capable Nemotron primary handles multimodal Tone DNA cleanly without JSON schema issues; falls back to `OPENAI_FIRST_AI_MODEL`. |
-| **Priority 2**         | `XAgent`, `LinkedinAgent`, `InstagramAgent`, `YoutubeAgent` | Google AI: `GOOGLE_AI_MODEL` (default: `gemini-3.5-flash-lite`)             | 2nd: Groq `GROQ_MODEL` → 3rd: OpenRouter `OPENAI_SECOUND_AI_MODEL` | Dedicated platform copywriters with 3-tier cascade (`Gemini → Groq → OpenRouter`). Run in parallel via `Promise.allSettled`.           |
-| **Vision (Ingestion)** | `MediaVisionService`                                        | OpenRouter: `OPENAI_SECOUND_AI_MODEL` (`nvidia/nemotron-3.5-super-vl:free`) | Google Gemini: `GOOGLE_AI_MODEL`                                   | Vision-capable model for screenshot and media asset analysis. Used for Tone DNA extraction (P1) and media understanding (P2).          |
-| **Priority 3**         | `SchedulerAgent`                                            | Pure TypeScript (no LLM)                                                    | None                                                               | Zero cost, zero latency. 24/7 timezone & post-type aware peak-window scheduling.                                                       |
+| Stage                  | Agent                                                       | Primary Model                                                                  | Fallback                                                                                   | Rationale                                                                                                                                                                                                                |
+| :--------------------- | :---------------------------------------------------------- | :----------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Priority 1**         | `AuxContextAgent`                                           | OpenRouter: `OPENAI_FIRST_AI_MODEL`                                            | 2nd: OpenRouter `OPENAI_SECOUND_AI_MODEL` → 3rd (last): Google `GOOGLE_AI_MODEL`           | JSON title/tone distillation with API-key rotation on rate limits (`utils/model-providers.util.ts`).                                                                                                                     |
+| **Priority 2**         | `XAgent`, `LinkedinAgent`, `InstagramAgent`, `YoutubeAgent` | Google AI: `GOOGLE_AI_MODEL` (default: `gemini-3.5-flash-lite`)                | 2nd: OpenRouter `OPENAI_SECOUND_AI_MODEL` (text) → 3rd: OpenRouter `OPENAI_FIRST_AI_MODEL` | Dedicated platform copywriters with 3-tier cascade (`Gemini → OpenRouter`), parallel via `Promise.allSettled`. Rate limits rotate API keys (`*_1/2/3` pools in `utils/model-providers.util.ts`) before escalating tiers. |
+| **Vision (Ingestion)** | `MediaVisionService`                                        | OpenRouter: `OPENAI_FIRST_AI_MODEL` (vision model) → `OPENAI_SECOUND_AI_MODEL` | Google Gemini: `GOOGLE_AI_MODEL` (primary for video files + PDF/docs; fallback for images) | Key-pooled vision analysis for Tone DNA screenshots/references (P1) and attached media (P2). Image URLs are downloaded byte-first (hotlink-safe).                                                                        |
+| **Priority 3**         | `SchedulerAgent`                                            | Pure TypeScript (no LLM)                                                       | None                                                                                       | Zero cost, zero latency. 24/7 timezone & post-type aware peak-window scheduling.                                                                                                                                         |
 
 #### 3. CLS State Management (nestjs-cls AsyncLocalStorage)
 
@@ -252,14 +259,17 @@ The ingestion layer is a modular facade used in two stages:
 
 - **`ingestToneDna(toneDna?)`** — Called in P1: Accepts `ToneDnaInput` (array of URL strings, image URLs, or writing samples; OR structured `{ reference_urls, screenshot_urls, sample_text }`). Scrapes URLs, runs vision on screenshots, consolidates samples.
 - **`analyzeAttachedMedia(mediaUrls)`** — Called before P1: Analyzes user-uploaded media to generate descriptive text. Output is stored as `heldData('media_analyses', string[])` and surfaced into P2 agent prompt context via `media_urls` field.
+- **URL routing by kind (parity with Drive):** Tone DNA `reference_urls`/array URLs and attached `media_urls` are classified before ingestion — direct image files go to vision (downloaded bytes first, provider-URL fallback), direct video files go to Gemini video analysis, and page URLs (articles, YouTube/IG/LinkedIn post links) go to the scraper's og-meta + text extraction. At publish time, Instagram/YouTube accept direct file URLs natively, LinkedIn downloads direct image URLs via the shared `posts/utils/url-media.util.ts` helper, and social _page_ URLs are rejected with an actionable message instead of cryptic platform errors. X is Coming Soon — no URL work applied there.
 
 **Ingestion Services:**
 
-| Service                   | Responsibility                                                                                                                  |
-| :------------------------ | :------------------------------------------------------------------------------------------------------------------------------ |
-| `UrlScraperService`       | Fetches web page content with 6s `AbortSignal` timeout, strips HTML tags, truncates at 2000 chars                               |
-| `MediaVisionService`      | Vision-language model calls: `analyzeScreenshotTone()` for P1 tone extraction, `analyzeMediaAsset()` for P2 media understanding |
-| `ContentIngestionService` | Unified facade orchestrating both services                                                                                      |
+| Service                                   | Responsibility                                                                                                                                              |
+| :---------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `UrlScraperService` / `SocialPageService` | **Coming Soon — removed.** URL ingestion (page scraping, social transcripts, og-image vision) was removed 2026-12-15; Google Drive is the active media path |
+| `MediaVisionService`                      | Vision-language model calls: `analyzeScreenshotTone()` for P1 tone extraction, `analyzeMediaAsset()` for P2 media understanding                             |
+| `ContentIngestionService`                 | Unified facade orchestrating both services                                                                                                                  |
+
+**URL routing by kind (parity with Drive):** Tone DNA `reference_urls`/array URLs and attached `media_urls` are classified before ingestion — direct **image** files go to vision (downloaded bytes first), direct **video** files (`.mp4/.mov/.webm`) go to Gemini video analysis, **URL ingestion is Coming Soon (removed 2026-12-15):** reference/screenshot/attached URLs are ignored with a warning log; Drive files and sample_text are the active Tone DNA/media paths. Vision models only _describe_ media; P1/P2 text models write the post. Structured-output safety: if a model returns no object (common on free OpenRouter models), the same model is retried in raw-JSON text mode (`utils/structured-fallback.util.ts`) before any key/model switch; refusal outputs are detected (`utils/refusal.util.ts`) and escalate tiers instead of being saved as posts.
 
 #### 5. SchedulerAgent — 24/7 Post-Type & Timezone-Aware Scheduling
 
@@ -344,15 +354,15 @@ Workers must handle:
 
 ```env
 # AI Model Providers
-GROQ_API_KEY='gsk_...'               # Groq LPU — Priority 1 primary
-GROQ_MODEL='qwen/qwen3.8-27b'       # Groq model identifier
+# Groq removed — GROQ_API_KEY/GROQ_MODEL are no longer read anywhere.
+# Multi-key pools (rate-limit rotation): OPENAI_API_KEY_1/2/3, GOOGLE_GENERATIVE_AI_API_KEY_1/2/3 (legacy single keys still honored).
 
-OPENAI_API_KEY='sk-or-v1-...'        # OpenRouter API key (env name is intentional)
-OPENAI_FIRST_AI_MODEL='google/gemma-4-31b-it:free'   # P1 fallback + P2 fallback
-OPENAI_SECOUND_AI_MODEL='nvidia/nemotron-3.5-super-vl:free'  # P1 tier-3 + Vision primary
+OPENAI_API_KEY_1/2/3='sk-or-v1-...'  # OpenRouter key pool (numbered keys first; legacy OPENAI_API_KEY still honored)
+OPENAI_FIRST_AI_MODEL='<vision model>'   # P1 tier-1 + Vision primary (image analysis)
+OPENAI_SECOUND_AI_MODEL='nvidia/nemotron-3.5-super-vl:free'  # P1 tier-2 + P2 tier-2 (text model)
 
-GOOGLE_GENERATIVE_AI_API_KEY='AI...' # Google AI Studio API key
-GOOGLE_AI_MODEL='gemini-3.5-flash-lite'  # P2 primary + Vision fallback
+GOOGLE_GENERATIVE_AI_API_KEY_1/2/3='AI...' # Google key pool (numbered first; legacy GOOGLE_GENERATIVE_AI_API_KEY still honored)
+GOOGLE_AI_MODEL='gemini-3.5-flash-lite'  # P2 primary + P1 final fallback + Vision video/doc primary
 
 # Auth & Session
 JWT_SECRET='...'

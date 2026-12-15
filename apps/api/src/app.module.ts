@@ -13,12 +13,20 @@ import { DriveModule } from './drive/drive.module.js';
 import { DraftsModule } from './drafts/drafts.module.js';
 import { PostsModule } from './posts/posts.module.js';
 import { AIContentModule } from './ai-content/ai-content.module.js';
+import { DashboardModule } from './dashboard/dashboard.module.js';
 
 @Module({
   imports: [
     ConfigModule.forRoot({
       isGlobal: true,
-      envFilePath: ['.env', '.env.local'], // Follow standard environment variable resolution
+      // Production must actually load .env.production (previously only
+      // .env/.env.local were read, so production OAuth callback URLs silently
+      // fell back to whatever .env contained). Real process env vars still
+      // win over files, which is how most hosts inject config.
+      envFilePath:
+        process.env.NODE_ENV === 'production'
+          ? ['.env.production', '.env']
+          : ['.env.local', '.env'],
     }),
     BullModule.forRootAsync({
       useFactory: (configService: ConfigService) => ({
@@ -40,6 +48,7 @@ import { AIContentModule } from './ai-content/ai-content.module.js';
     DraftsModule,
     PostsModule,
     AIContentModule,
+    DashboardModule,
   ],
   controllers: [AppController],
   providers: [AppService],

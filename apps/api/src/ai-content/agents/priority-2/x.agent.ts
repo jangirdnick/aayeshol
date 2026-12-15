@@ -1,7 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
-import { createGroq } from '@ai-sdk/groq';
 import { createOpenAI } from '@ai-sdk/openai';
 import { generateObject, type LanguageModel } from 'ai';
 import { z } from 'zod';
@@ -24,7 +23,7 @@ export const TwitterOutputSchema = z.object({
 });
 
 interface AgentModelTier {
-  provider: 'google' | 'groq' | 'openrouter' | 'custom';
+  provider: 'google' | 'openrouter' | 'custom';
   name: string;
   model: LanguageModel;
 }
@@ -33,7 +32,7 @@ interface AgentModelTier {
  * Priority 2: XAgent — Dedicated X/Twitter Content Specialist
  *
  * Generates viral, high-density X/Twitter threads (or single takes) tailored to platform mechanics.
- * Cascades Google Gemini (1st) -> Groq (2nd) -> OpenRouter OPENAI_SECOUND_AI_MODEL (3rd),
+ * Cascades Google Gemini (1st) -> OpenRouter OPENAI_SECOUND_AI_MODEL (2nd),
  * and records the final post and telemetry back into CLS RAM for Priority 3 scheduling.
  */
 @Injectable()
@@ -65,17 +64,8 @@ export class XAgent {
       });
     }
 
-    // 2. Secondary Model: Groq
-    const groqApiKey = this.configService.get<string>('GROQ_API_KEY') || process.env.GROQ_API_KEY;
-    const groqModelName =
-      this.configService.get<string>('GROQ_MODEL') || process.env.GROQ_MODEL || 'qwen/qwen3.8-27b';
+    // 2. Secondary Model: OpenRouter (OPENAI_SECOUND_AI_MODEL) — Groq removed (unused)
 
-    if (groqApiKey) {
-      const groq = createGroq({ apiKey: groqApiKey });
-      candidates.push({ provider: 'groq', name: groqModelName, model: groq(groqModelName) });
-    }
-
-    // 3. Third Model: OpenRouter (OPENAI_SECOUND_AI_MODEL)
     const openrouterApiKey =
       this.configService.get<string>('OPENAI_API_KEY') ||
       this.configService.get<string>('OPENROUTER_API_KEY') ||
@@ -103,7 +93,7 @@ export class XAgent {
   /**
    * Generates production-ready X/Twitter threads or single tweets.
    * Pulls Priority 1 context (master_title, tone_dna, core_angles) and frontend input from CLS RAM,
-   * cascades Google Gemini -> Groq -> OpenRouter, and persists output to CLS RAM.
+   * cascades Google Gemini -> OpenRouter, and persists output to CLS RAM.
    */
   async generate(
     customModel?: LanguageModel,
@@ -152,9 +142,6 @@ export class XAgent {
           schema: TwitterOutputSchema,
           system,
           prompt,
-          ...(tier.provider === 'groq'
-            ? { providerOptions: { groq: { reasoningFormat: 'hidden', structuredOutputs: true } } }
-            : {}),
         });
         tweets = object.tweets;
         modelNameUsed = tier.name;

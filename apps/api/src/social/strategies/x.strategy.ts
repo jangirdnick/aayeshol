@@ -5,7 +5,7 @@ import { ConfigService } from '@nestjs/config';
 import type { Request } from 'express';
 import * as crypto from 'node:crypto';
 import { Platform } from '../../generated/prisma/client.js';
-import { OAUTH_SCOPES } from '../constants/social.constants.js';
+import { OAUTH_SCOPES, normalizeOAuthCallbackUrl } from '../constants/social.constants.js';
 import type { SocialAuthProfile } from '../types/social.types.js';
 import { RedisService } from '../../infrastructure/redis/redis.service.js';
 
@@ -102,7 +102,9 @@ export class XStrategy extends PassportStrategy(OAuth2Strategy, 'x', true) {
       tokenURL: 'https://api.twitter.com/2/oauth2/token',
       clientID,
       clientSecret,
-      callbackURL: configService.getOrThrow<string>('TWITTER_CALLBACK_URL'),
+      callbackURL: normalizeOAuthCallbackUrl(
+        configService.getOrThrow<string>('TWITTER_CALLBACK_URL'),
+      ),
       scope: [...OAUTH_SCOPES.X_TWITTER],
       pkce: true,
       store: pkceStore as unknown as NonNullable<StrategyOptionsWithRequest['store']>,

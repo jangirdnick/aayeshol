@@ -24,6 +24,7 @@ import type {
   PublishPostItemPayload,
   PublishPostsResponse,
   SocialPostSummary,
+  AiStudioContext,
 } from '@aayeshol/types';
 import type { Queue } from 'bullmq';
 import { AI_PLATFORM_TO_PRISMA, PRISMA_TO_AI_PLATFORM } from '../drafts/drafts.constants.js';
@@ -177,6 +178,9 @@ export class PostsService {
       sharesCount: row.sharesCount ?? null,
       viewCount: row.viewCount ?? null,
       analyticsSyncedAt: row.analyticsSyncedAt ? row.analyticsSyncedAt.toISOString() : null,
+      ai_studio_context:
+        ((row as { aiStudioContext?: unknown }).aiStudioContext as AiStudioContext | null) ??
+        undefined,
     };
   }
 

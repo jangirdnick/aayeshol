@@ -12,7 +12,7 @@ This document serves as the dedicated engineering manual and AI coding agent ins
 
 - **Authentication Views**: High-conversion, accessible UI for 2-step OTP registration, login, forgot password, and session handling (`modular/account`).
 - **Dashboard Shell & Layout**: Fully responsive desktop sticky sidebar and mobile drawer with brand controls, user profile card, divider borders, and light/dark theme switch (`modular/dashboard`).
-- **AI Content Studio**: Interactive Gemini prompt studio for platform-specific captions, hashtags, and media previews (`/dashboard/ai-studio`).
+- **AI Content Studio**: Multi-provider AI workbench (OpenRouter + Google Gemini cascades) for platform-specific captions, hashtags, and platform-native media previews (`/dashboard/ai-studio`). Top posts from the Dashboard Platform Report can be handed off here (Remix / Repurpose / Tone DNA sample) via one-shot sessionStorage (`lib/analytics-handoff.ts`).
 - **Publishing Calendar & Pipeline**: Calendar view for delayed publication jobs managed by BullMQ (`/dashboard/calendar`).
 - **Asset Library**: High-capacity media browser streaming assets directly from Google Drive (`/dashboard/assets`).
 - **Account & Social Integrations**: OAuth connection dashboards for LinkedIn, X (Twitter), Instagram/Meta, YouTube, and Google Drive (`/dashboard/integrations` via `modular/integrations`).
@@ -38,7 +38,7 @@ apps/web/
 │   │   └── reset-password/page.tsx   # Reset password with OTP confirmation view
 │   └── dashboard/                    # Dashboard routes (AuthGuard requiredRoles=['ADMIN'])
 │       ├── layout.tsx                # Mounts AuthGuard and DashboardShell
-│       ├── page.tsx                  # Dashboard overview (currently static placeholder metrics)
+│       ├── page.tsx                  # Dashboard overview incl. live Platform Report (per-platform analytics, Top 10, AI Studio handoff)
 │       ├── ai-studio/page.tsx        # AI Studio workbench (supports ?postId= draft/post hydration)
 │       ├── calendar/page.tsx         # Data-backed Publishing Calendar, 4-platform stats & infinite-scroll day dialog
 │       ├── assets/page.tsx           # Assets route (currently static placeholder)

@@ -1,8 +1,8 @@
 import {
   BadRequestException,
   Injectable,
-  InternalServerErrorException,
   Logger,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -31,7 +31,7 @@ import { sanitizeErrorMessage } from './utils/error-sanitize.util.js';
  * AIContentService
  *
  * Primary Orchestrator executing the 3-Priority Multi-Agent Content Pipeline:
- * - Priority 1: AuxContextAgent (Master Title & Tone DNA extraction with Groq / OpenRouter)
+ * - Priority 1: AuxContextAgent (Master Title & Tone DNA extraction with OpenRouter / Gemini)
  * - Priority 2: Parallel Platform Agents (Twitter threads, LinkedIn, Instagram, YouTube)
  * - Priority 3: SchedulerAgent (Zero-token deterministic cadence calculation)
  *
@@ -116,7 +116,7 @@ export class AIContentService {
     let mediaAnalyses: string[] = [];
     if (hasMediaUrls || hasDriveFiles) {
       this.logger.log(
-        `Analyzing attached media (urls=${payload.media_urls?.length ?? 0}, driveFiles=${payload.drive_file_ids?.length ?? 0})...`,
+        `Analyzing attached media (driveFiles=${payload.drive_file_ids?.length ?? 0})...`,
       );
       mediaAnalyses = await this.ingestionService.analyzeAttachedMedia(
         payload.media_urls ?? [],
@@ -204,8 +204,8 @@ export class AIContentService {
       this.logger.error(
         `[pipeline:${requestId}] All platform generation tasks failed in Priority 2.`,
       );
-      throw new InternalServerErrorException(
-        'Failed to generate social media content. Please try again shortly.',
+      throw new ServiceUnavailableException(
+        'AI providers are temporarily rate-limited or busy. Please try again in a minute.',
       );
     }
 

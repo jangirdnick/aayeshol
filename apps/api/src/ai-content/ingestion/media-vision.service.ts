@@ -1,12 +1,17 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { createGoogleGenerativeAI } from '@ai-sdk/google';
-import { createOpenAI } from '@ai-sdk/openai';
 import { generateText, type LanguageModel } from 'ai';
 import type { DriveMediaCategory } from '@aayeshol/types';
-import { maskUrlForLog } from '../utils/error-sanitize.util.js';
-
-const VIDEO_URL_REGEX = /\.(mp4|mov|webm|m4v|quicktime)(\?.*)?$/i;
+import {
+  createGoogleModel,
+  createOpenRouterModel,
+  isRateLimitError,
+  isTransientModelError,
+  markPoolRateLimited,
+  sharedGooglePool,
+  sharedOpenRouterPool,
+  type KeyPool,
+} from '../utils/model-providers.util.js';
 
 export interface DriveMediaBufferPayload {
   fileId: string;
@@ -26,122 +31,57 @@ export interface DriveMediaBufferPayload {
 export class MediaVisionService {
   private readonly logger = new Logger(MediaVisionService.name);
 
-  private readonly primaryVisionModel?: LanguageModel;
-  private readonly fallbackVisionModel?: LanguageModel;
+  private readonly openRouterPool: KeyPool;
+  private readonly googlePool: KeyPool;
+  private readonly firstVisionModelName: string;
+  private readonly secondVisionModelName: string;
+  private readonly googleModelName: string;
 
   constructor(private readonly configService: ConfigService) {
-    // 1. Primary Vision Provider: OpenRouter (Nemotron Super-VL)
-    const openrouterApiKey =
-      this.configService.get<string>('OPENAI_API_KEY') ||
-      this.configService.get<string>('OPENROUTER_API_KEY') ||
-      process.env.OPENAI_API_KEY;
-
-    const openrouterVisionModelName =
-      this.configService.get<string>('OPENAI_SECOUND_AI_MODEL') ||
+    // Shared key pools: rate limits rotate keys (OPENAI_API_KEY_1/2/3,
+    // GOOGLE_GENERATIVE_AI_API_KEY_1/2/3, legacy single keys as fallback).
+    this.openRouterPool = sharedOpenRouterPool(configService);
+    this.googlePool = sharedGooglePool(configService);
+    this.firstVisionModelName =
+      configService.get<string>('OPENAI_FIRST_AI_MODEL') ||
+      process.env.OPENAI_FIRST_AI_MODEL ||
+      'nvidia/nemotron-3.5-super-vl:free';
+    this.secondVisionModelName =
+      configService.get<string>('OPENAI_SECOUND_AI_MODEL') ||
       process.env.OPENAI_SECOUND_AI_MODEL ||
       'nvidia/nemotron-3.5-super-vl:free';
-
-    if (openrouterApiKey) {
-      const openrouter = createOpenAI({
-        baseURL: 'https://openrouter.ai/api/v1',
-        apiKey: openrouterApiKey,
-      });
-      this.primaryVisionModel = openrouter(openrouterVisionModelName);
-      this.logger.log(
-        `Initialized Primary Vision model via OpenRouter: ${openrouterVisionModelName}`,
-      );
-    } else {
-      this.logger.warn('OPENAI_API_KEY is not configured for OpenRouter vision.');
-    }
-
-    // 2. Fallback Vision Provider: Google Gemini
-    const googleApiKey =
-      this.configService.get<string>('GOOGLE_GENERATIVE_AI_API_KEY') ||
-      process.env.GOOGLE_GENERATIVE_AI_API_KEY;
-
-    const googleModelName =
-      this.configService.get<string>('GOOGLE_AI_MODEL') ||
+    this.googleModelName =
+      configService.get<string>('GOOGLE_AI_MODEL') ||
       process.env.GOOGLE_AI_MODEL ||
       'gemini-3.5-flash-lite';
 
-    if (googleApiKey) {
-      const google = createGoogleGenerativeAI({ apiKey: googleApiKey });
-      this.fallbackVisionModel = google(googleModelName);
+    this.logger.log(
+      `Vision key pools ready: openrouter keys=${this.openRouterPool.size()} models=[${this.firstVisionModelName}, ${this.secondVisionModelName}] google keys=${this.googlePool.size()} model=${this.googleModelName}`,
+    );
+    if (this.openRouterPool.size() === 0 && this.googlePool.size() === 0) {
+      this.logger.warn(
+        'No vision API keys configured; media analysis will degrade to placeholders.',
+      );
     }
   }
 
-  /**
-   * Analyzes a post/social media screenshot URL to extract its writing tone and archetype.
-   */
-  async analyzeScreenshotTone(imageUrl: string, signal?: AbortSignal): Promise<string> {
-    const prompt = this.buildTonePrompt();
-
-    try {
-      this.logger.log('Analyzing external screenshot URL for Tone DNA via Vision');
-      return await this.executeVisionUrlAnalysis(imageUrl, prompt, signal);
-    } catch (error: unknown) {
-      const msg = error instanceof Error ? error.message : String(error);
-      this.logger.warn(`Failed to analyze external screenshot with vision: "${msg}".`);
-      return '[Screenshot Reference (Visual analysis unavailable)]';
-    }
+  private visionCandidates(
+    preferred?: 'google' | 'openrouter',
+  ): Array<{ provider: 'google' | 'openrouter'; name: string }> {
+    const orFirst = { provider: 'openrouter' as const, name: this.firstVisionModelName };
+    const orSecond = { provider: 'openrouter' as const, name: this.secondVisionModelName };
+    const orList = orFirst.name === orSecond.name ? [orFirst] : [orFirst, orSecond];
+    const google = { provider: 'google' as const, name: this.googleModelName };
+    return preferred === 'google' ? [google, ...orList] : [...orList, google];
   }
 
-  /**
-   * Analyzes an attached media URL to describe the visual scene for copywriters.
-   */
-  async analyzeMediaAsset(mediaUrl: string, signal?: AbortSignal): Promise<string> {
-    const prompt = this.buildMediaPrompt();
-
-    try {
-      if (VIDEO_URL_REGEX.test(mediaUrl.trim())) {
-        this.logger.log(`Analyzing attached video URL (${maskUrlForLog(mediaUrl)}) via Gemini`);
-        return await this.executeVideoUrlAnalysis(mediaUrl, prompt, signal);
-      }
-      this.logger.log('Analyzing attached media URL via Vision');
-      return await this.executeVisionUrlAnalysis(mediaUrl, prompt);
-    } catch (error: unknown) {
-      const msg = error instanceof Error ? error.message : String(error);
-      this.logger.warn(`Failed to analyze attached media asset: "${msg}".`);
-      return '[Attached Media (Visual analysis unavailable)]';
-    }
-  }
-
-  /**
-   * Video URL analysis: the AI SDK downloads the URL for `file` parts sent to
-   * providers that support video (Gemini). Size is capped by the provider
-   * call itself; oversized/hotlink-protected URLs fall back to the metadata
-   * placeholder via the caller catch.
-   */
-  private async executeVideoUrlAnalysis(
-    videoUrl: string,
-    promptText: string,
-    signal?: AbortSignal,
-  ): Promise<string> {
-    const model = this.fallbackVisionModel ?? this.primaryVisionModel;
-    if (!model) {
-      this.logger.warn('No vision model configured for video URL analysis.');
-      return '[Video Attachment (No vision model configured)]';
-    }
-    const mediaType = /\\.webm(\\?.*)?$/i.test(videoUrl)
-      ? 'video/webm'
-      : /\\.mov(\\?.*)?$/i.test(videoUrl)
-        ? 'video/quicktime'
-        : 'video/mp4';
-
-    const response = await generateText({
-      model,
-      messages: [
-        {
-          role: 'user',
-          content: [
-            { type: 'text', text: promptText },
-            { type: 'file', data: videoUrl, mediaType },
-          ],
-        },
-      ],
-      ...(signal ? { abortSignal: signal } : {}),
-    });
-    return response.text.trim();
+  private createVisionModel(candidate: {
+    provider: 'google' | 'openrouter';
+    name: string;
+  }): LanguageModel | null {
+    return candidate.provider === 'google'
+      ? createGoogleModel(this.googlePool, candidate.name)
+      : createOpenRouterModel(this.openRouterPool, candidate.name);
   }
 
   /**
@@ -154,6 +94,7 @@ export class MediaVisionService {
     signal?: AbortSignal,
   ): Promise<string> {
     const promptText = mode === 'tone' ? this.buildTonePrompt() : this.buildMediaPrompt();
+    const categoryLabel = asset.category.toUpperCase();
 
     try {
       this.logger.log(
@@ -167,16 +108,16 @@ export class MediaVisionService {
         );
       }
 
-      if (asset.category === 'document' && this.fallbackVisionModel) {
+      if (asset.category === 'document') {
         return await this.executeVisionBinaryAnalysis(
           { type: 'file', data: new Uint8Array(asset.buffer), mediaType: asset.mimeType },
           `${promptText}\nAnalyze the document "${asset.name}".`,
-          this.fallbackVisionModel,
+          'google',
           signal,
         );
       }
 
-      if (asset.category === 'video' && this.fallbackVisionModel) {
+      if (asset.category === 'video') {
         // Gemini understands video natively via file parts (scenes, on-screen
         // text, spoken words). Buffer is capped at 25MB upstream (Drive TTL
         // download limit). Any failure lands in the catch below and degrades
@@ -184,18 +125,18 @@ export class MediaVisionService {
         return await this.executeVisionBinaryAnalysis(
           { type: 'file', data: new Uint8Array(asset.buffer), mediaType: asset.mimeType },
           `${promptText}\nAnalyze the video "${asset.name}": describe the scenes in order, all on-screen text, and the spoken words/hook if any.`,
-          this.fallbackVisionModel,
+          'google',
           signal,
         );
       }
 
       // Last-resort fallback (no model supports this category): structured
       // context metadata so the pipeline never hard-fails on media.
-      return `[Google Drive ${asset.category.toUpperCase()} Attachment: "${asset.name}" (${asset.mimeType}, ${Math.round(asset.buffer.byteLength / 1024)} KB)]`;
+      return `[Google Drive ${categoryLabel} Attachment: "${asset.name}" (${asset.mimeType}, ${Math.round(asset.buffer.byteLength / 1024)} KB)]`;
     } catch (error: unknown) {
       const msg = error instanceof Error ? error.message : String(error);
       this.logger.warn(`Drive asset analysis fallback for "${asset.name}": "${msg}"`);
-      return `[Google Drive ${asset.category.toUpperCase()}: "${asset.name}" (${asset.mimeType})]`;
+      return `[Google Drive ${categoryLabel}: "${asset.name}" (${asset.mimeType})]`;
     }
   }
 
@@ -215,63 +156,52 @@ Provide a concise, high-signal summary of the writing style to guide an AI copyw
 Provide a 2-3 sentence summary that a copywriter can seamlessly reference in the post caption.`;
   }
 
-  private async executeVisionUrlAnalysis(
-    imageUrl: string,
-    promptText: string,
-    signal?: AbortSignal,
-  ): Promise<string> {
-    return this.executeVisionBinaryAnalysis(
-      { type: 'image', image: new URL(imageUrl) },
-      promptText,
-      undefined,
-      signal,
-    );
-  }
-
   private async executeVisionBinaryAnalysis(
     part:
       | { type: 'image'; image: URL | Uint8Array; mediaType?: string }
       | { type: 'file'; data: Uint8Array; mediaType: string },
     promptText: string,
-    preferredModel?: LanguageModel,
+    preferredProvider?: 'google' | 'openrouter',
     signal?: AbortSignal,
   ): Promise<string> {
-    const targetModel = preferredModel || this.primaryVisionModel || this.fallbackVisionModel;
+    let lastError: unknown;
 
-    if (!targetModel) {
-      this.logger.warn('No vision models are available to inspect media asset.');
-      return '[Visual Asset (No vision model configured)]';
-    }
-
-    try {
-      const response = await generateText({
-        model: targetModel,
-        ...(signal ? { abortSignal: signal } : {}),
-        messages: [
-          {
-            role: 'user',
-            content: [{ type: 'text', text: promptText }, part],
-          },
-        ],
-      });
-
-      return response.text.trim();
-    } catch (primaryError: unknown) {
-      if (this.fallbackVisionModel && targetModel !== this.fallbackVisionModel) {
-        this.logger.warn('Primary vision model failed, switching to fallback vision model...');
-        const response = await generateText({
-          model: this.fallbackVisionModel,
-          ...(signal ? { abortSignal: signal } : {}),
-          messages: [
-            {
-              role: 'user',
-              content: [{ type: 'text', text: promptText }, part],
-            },
-          ],
-        });
-        return response.text.trim();
+    for (const candidate of this.visionCandidates(preferredProvider)) {
+      const pool = candidate.provider === 'google' ? this.googlePool : this.openRouterPool;
+      for (;;) {
+        const model = this.createVisionModel(candidate);
+        if (!model) break;
+        try {
+          const response = await generateText({
+            model,
+            maxRetries: 0,
+            ...(signal ? { abortSignal: signal } : {}),
+            messages: [
+              {
+                role: 'user',
+                content: [{ type: 'text', text: promptText }, part],
+              },
+            ],
+          });
+          return response.text.trim();
+        } catch (error: unknown) {
+          lastError = error;
+          if (
+            (isRateLimitError(error) || isTransientModelError(error)) &&
+            markPoolRateLimited(pool, error)
+          ) {
+            this.logger.warn(
+              `Vision ${candidate.name} rate-limited. Switched API key, retrying same model...`,
+            );
+            continue;
+          }
+          break;
+        }
       }
-      throw primaryError;
     }
+
+    if (lastError !== undefined) throw lastError;
+    this.logger.warn('No vision models are available to inspect media asset.');
+    return '[Visual Asset (No vision model configured)]';
   }
 }
