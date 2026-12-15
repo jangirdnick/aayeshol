@@ -1,4 +1,9 @@
-import { Injectable, Logger, InternalServerErrorException } from '@nestjs/common';
+import {
+  Injectable,
+  InternalServerErrorException,
+  Logger,
+  ServiceUnavailableException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { sanitizeErrorMessage as sanitizeSharedError } from '../../utils/error-sanitize.util.js';
 import { detectRefusalOutput } from '../../utils/refusal.util.js';
@@ -166,7 +171,7 @@ export class AuxContextAgent {
             this.logger.error(
               `[Priority 1] All candidate model tiers exhausted (no available API keys).`,
             );
-            throw new InternalServerErrorException(
+            throw new ServiceUnavailableException(
               'Failed to analyze content context. All AI service tiers are temporarily unavailable.',
             );
           }
@@ -199,7 +204,7 @@ export class AuxContextAgent {
             this.logger.error(
               `[Priority 1] All candidate model tiers exhausted. Final error: "${sanitizedError}"`,
             );
-            throw new InternalServerErrorException(
+            throw new ServiceUnavailableException(
               'Failed to analyze content context. All AI service tiers are temporarily unavailable.',
             );
           }

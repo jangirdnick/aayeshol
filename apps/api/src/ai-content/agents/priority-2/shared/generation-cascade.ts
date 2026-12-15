@@ -171,6 +171,8 @@ export async function runModelCascade<T extends z.ZodTypeAny>(
           const attemptSignal = signal
             ? AbortSignal.any([signal, AbortSignal.timeout(timeoutMs)])
             : AbortSignal.timeout(timeoutMs);
+          const effectiveMaxTokens =
+            tier.provider === 'openrouter' ? Math.max(maxOutputTokens, 4096) : maxOutputTokens;
           try {
             const generated = await generateObject({
               model,
@@ -178,7 +180,7 @@ export async function runModelCascade<T extends z.ZodTypeAny>(
               system,
               prompt: currentPrompt,
               temperature,
-              maxOutputTokens,
+              maxOutputTokens: effectiveMaxTokens,
               abortSignal: attemptSignal,
               maxRetries: 0,
             });
@@ -192,7 +194,7 @@ export async function runModelCascade<T extends z.ZodTypeAny>(
             );
             object = await generateObjectViaText(model, schema, system, currentPrompt, {
               temperature,
-              maxOutputTokens,
+              maxOutputTokens: effectiveMaxTokens,
               signal: attemptSignal,
             });
           }

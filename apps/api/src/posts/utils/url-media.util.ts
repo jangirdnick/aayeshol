@@ -46,15 +46,33 @@ export interface DownloadedUrlImage {
   mimeType: string;
 }
 
-/**
- * Downloads a direct image from a public URL for binary-upload publishers
- * (LinkedIn, X). Throws BadRequestException with an actionable message for
- * page URLs, non-image content, oversize payloads, or network failures.
- */
-export async function downloadImageFromUrl(
+const VIDEO_EXT_MIME: Array<[RegExp, string]> = [
+  [/\.mp4(\?|#|$)/i, 'video/mp4'],
+  [/\.m4v(\?|#|$)/i, 'video/mp4'],
+  [/\.mov(\?|#|$)/i, 'video/quicktime'],
+  [/\.webm(\?|#|$)/i, 'video/webm'],
+];
+
+export function guessVideoMimeFromUrl(url: string): string | null {
+  for (const [re, mime] of VIDEO_EXT_MIME) {
+    if (re.test(url)) return mime;
+  }
+  return null;
+}
+
+export interface DownloadedUrlMedia extends DownloadedUrlImage {
+  category: 'image' | 'video';
+}
+
+function isVideoMime(mimeType: string): boolean {
+  return mimeType.startsWith('video/');
+}
+
+async function downloadMediaFromUrlInternal(
   url: string,
-  maxBytes = MAX_DOWNLOAD_BYTES,
-): Promise<DownloadedUrlImage> {
+  maxBytes: number,
+  allowVideo: boolean,
+): Promise<DownloadedUrlMedia> {
   if (isSocialPageUrl(url)) {
     throw new BadRequestException(
       'mediaUrl points to a social post page, not a direct media file. Attach the image/video file itself (or a Google Drive upload) instead of the post link.',
@@ -81,8 +99,9 @@ export async function downloadImageFromUrl(
 
   const contentType = (res.headers.get('content-type') || '').split(';')[0].trim().toLowerCase();
   const isImage = contentType.startsWith('image/');
+  const isVideo = allowVideo && isVideoMime(contentType);
   const isOctet = contentType === 'application/octet-stream';
-  if (!isImage && !isOctet) {
+  if (!isImage && !isVideo && !isOctet) {
     throw new BadRequestException(
       `mediaUrl returned ${contentType || 'no content type'} — a direct image file URL is required for this platform.`,
     );
@@ -96,8 +115,42 @@ export async function downloadImageFromUrl(
     throw new BadRequestException('mediaUrl file exceeds the maximum upload size limit.');
   }
 
+  if (isVideo) {
+    return { buffer, mimeType: contentType, category: 'video' };
+  }
+
+  // octet-stream has no usable type of its own: infer from the URL extension.
+  const guessedVideoMime = allowVideo ? guessVideoMimeFromUrl(url) : null;
+  if (isOctet && guessedVideoMime) {
+    return { buffer, mimeType: guessedVideoMime, category: 'video' };
+  }
+
   return {
     buffer,
     mimeType: isImage ? contentType : (guessImageMimeFromUrl(url) ?? 'image/jpeg'),
+    category: 'image',
   };
+}
+
+/**
+ * Downloads a direct image from a public URL for binary-upload publishers
+ * (LinkedIn, X). Throws BadRequestException with an actionable message for
+ * page URLs, non-image content, oversize payloads, or network failures.
+ */
+export async function downloadImageFromUrl(
+  url: string,
+  maxBytes = MAX_DOWNLOAD_BYTES,
+): Promise<DownloadedUrlImage> {
+  return downloadMediaFromUrlInternal(url, maxBytes, false);
+}
+
+/**
+ * Like downloadImageFromUrl, but also accepts direct video files — for
+ * publishers (LinkedIn) that ingest videos as binary uploads.
+ */
+export async function downloadMediaFromUrl(
+  url: string,
+  maxBytes = MAX_DOWNLOAD_BYTES,
+): Promise<DownloadedUrlMedia> {
+  return downloadMediaFromUrlInternal(url, maxBytes, true);
 }

@@ -1,8 +1,8 @@
 import {
   BadRequestException,
   Injectable,
-  InternalServerErrorException,
   Logger,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../prisma/prisma.service.js';
@@ -204,8 +204,8 @@ export class AIContentService {
       this.logger.error(
         `[pipeline:${requestId}] All platform generation tasks failed in Priority 2.`,
       );
-      throw new InternalServerErrorException(
-        'Failed to generate social media content. Please try again shortly.',
+      throw new ServiceUnavailableException(
+        'AI providers are temporarily rate-limited or busy. Please try again in a minute.',
       );
     }
 
