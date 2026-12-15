@@ -1,0 +1,73 @@
+{
+  "skills": {
+    "argent-react-native-optimization": {
+      "computedHash": "e9958e56306548ff7656688891886667aca4ef0405774b929a974a439c9851a5",
+      "skillPath": "packages/skills/skills/argent-react-native-optimization/SKILL.md",
+      "source": "software-mansion/argent",
+      "sourceType": "github"
+    },
+    "better-colors": {
+      "commit": "f8457b0f6c786ae1342d20ecd85ef8e332d652a2",
+      "computedHash": "d39783d5ae1d113949c09575ee16d3b0b3bcce91e1f8e663b4691dbeb0df3e66",
+      "skillPath": "skills/better-colors/SKILL.md",
+      "source": "jakubkrehel/skills",
+      "sourceType": "github"
+    },
+    "design-system": {
+      "computedHash": "",
+      "skillPath": ".claude/skills/design-system/SKILL.md",
+      "source": "nextlevelbuilder/ui-ux-pro-max-skill",
+      "sourceType": "github"
+    },
+    "impeccable": {
+      "commit": "d5d8b7526ed8818e8715ae446ed60dc3d949c900",
+      "computedHash": "0634d05b0db7b63057386f22005717c2a4757426b2e719817d6092c738cb6cd2",
+      "skillPath": ".agents/skills/impeccable/SKILL.md",
+      "source": "pbakaus/impeccable",
+      "sourceType": "github"
+    },
+    "nextjs-best-practices": {
+      "computedHash": "",
+      "skillPath": "skills/nextjs-best-practices/SKILL.md",
+      "source": "sickn33/agentic-awesome-skills",
+      "sourceType": "github"
+    },
+    "privacy-policy": {
+      "computedHash": "3e98f370360b703c898bf80f34101c89a82522dc325f74cfb500873dbaedd676",
+      "skillPath": "pm-toolkit/skills/privacy-policy/SKILL.md",
+      "source": "phuryn/pm-skills",
+      "sourceType": "github"
+    },
+    "shadcn": {
+      "computedHash": "388962d16c7a4f13aaeee0d8f128e50a87df8553d42ef7988c39c0e1c74a40e8",
+      "skillPath": "skills/shadcn/SKILL.md",
+      "source": "shadcn-ui/ui",
+      "sourceType": "github"
+    },
+    "tanstack-query": {
+      "computedHash": "",
+      "skillPath": "plugins/tanstack-query/skills/tanstack-query/SKILL.md",
+      "source": "tanstack-skills/tanstack-skills",
+      "sourceType": "github"
+    },
+    "terms-of-service": {
+      "computedHash": "4c30dace72d0480007ff5a998a2324e47d688927a1e8fe68b72f28af5087405c",
+      "skillPath": "skills/terms-of-service/SKILL.md",
+      "source": "shawnpang/startup-founder-skills",
+      "sourceType": "github"
+    },
+    "ui-ux-pro-max": {
+      "computedHash": "",
+      "skillPath": ".claude/skills/ui-ux-pro-max/SKILL.md",
+      "source": "nextlevelbuilder/ui-ux-pro-max-skill",
+      "sourceType": "github"
+    },
+    "zod": {
+      "computedHash": "",
+      "skillPath": "skills/.curated/zod/SKILL.md",
+      "source": "pproenca/dot-skills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

@@ -1,41 +1,48 @@
-// src/prisma/prisma.service.ts
-
-import { Injectable, OnModuleInit, OnModuleDestroy } from '@nestjs/common';
-import { PrismaClient } from '@prisma/client';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Pool } from 'pg';
-import { ConfigService } from '@nestjs/config';
+import { PrismaClient } from '@/generated/prisma/client.js';
 
 @Injectable()
-export class PrismaService
-  extends PrismaClient
-  implements OnModuleInit, OnModuleDestroy
-{
-  constructor(private config: ConfigService) {
-    const dbUrl = config.getOrThrow<string>('DATABASE_URL');
+export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
+  private readonly logger = new Logger(PrismaService.name);
 
-    const pool = new Pool({
-      connectionString: dbUrl,
-      ssl: {
-        rejectUnauthorized: false, // 🔥 Neon fix
-      },
-    });
+  constructor(configService: ConfigService) {
+    const databaseUrl = configService.getOrThrow<string>('DATABASE_URL');
+    const nodeEnv = configService.get<string>('NODE_ENV', 'development');
 
+    const pool = new Pool({ connectionString: databaseUrl });
     const adapter = new PrismaPg(pool);
 
-    // ✅ SUPER IMPORTANT (यही main fix है)
     super({
       adapter,
+      log:
+        nodeEnv === 'development'
+          ? [
+              { emit: 'stdout', level: 'warn' },
+              { emit: 'stdout', level: 'error' },
+            ]
+          : [{ emit: 'stdout', level: 'error' }],
     });
   }
 
   async onModuleInit() {
-    await this.$connect();
-    console.log('✅ Prisma connected');
+    try {
+      await this.$connect();
+      this.logger.log('Successfully connected to the database via Prisma.');
+    } catch (error) {
+      this.logger.error('Failed to connect to database', error);
+      throw error;
+    }
   }
 
   async onModuleDestroy() {
-    await this.$disconnect();
-    console.log('❌ Prisma disconnected');
+    try {
+      await this.$disconnect();
+      this.logger.log('Disconnected from database.');
+    } catch (error) {
+      this.logger.error('Error during database disconnection', error);
+    }
   }
 }

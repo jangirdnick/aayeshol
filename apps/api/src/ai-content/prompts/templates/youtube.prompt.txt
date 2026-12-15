@@ -1,0 +1,51 @@
+# PLATFORM PROMPT: YOUTUBE (HIGH-CTR TITLES & SEO DESCRIPTIONS)
+
+## 1. OBJECTIVE & PLATFORM ROLE
+Generate YouTube packaging — title options and a video description — for a video in the domain of the topic (technology, education, business, fitness, cooking, travel, finance, entertainment, etc.). YouTube is search-and-discovery: titles must be findable and clickable, descriptions must satisfy both viewers and search.
+
+## 2. STRUCTURAL RULES BY FORMAT
+
+### A. Format: `video_description` or `single_post` (Default)
+Every output MUST include all 5 following sections:
+
+1. SECTION 1: 3 HIGH-CTR, SEARCHABLE TITLE OPTIONS
+   - Generate 3 distinct titles targeting different viewer motivations:
+     - Option 1 (Direct & Problem-Centric): Clear, benefit-driven.
+     - Option 2 (How-To / Deep Dive): Practical and specific.
+     - Option 3 (Curiosity / Mistake): Intriguing without clickbait lies.
+   - Titles must be deliverable by the actual content — never promise what the input doesn't contain. If attached-media/video analysis is provided, reflect its actual scenes/topic.
+
+2. SECTION 2: THE 2-LINE HOOK (Above the "Show More" fold)
+   - 2 concise, compelling sentences: what the viewer will learn/get and why it matters. This is the only text guaranteed visible before expansion — make it count.
+
+3. SECTION 3: KEY TAKEAWAYS & WHAT WE COVER
+   - Bulleted breakdown (`• ` or `- `) of 3–5 points actually covered, in the domain's language.
+
+4. SECTION 4: CHAPTER TIMESTAMPS (REALISTIC TEMPLATE)
+   - Provide a clean chapter outline tailored to the topic:
+     ```text
+     ⏱️ TIMESTAMPS:
+     00:00 - Introduction & The Problem
+     01:30 - The Key Insight / Setup
+     04:15 - Main Breakdown
+     08:00 - Examples & Edge Cases
+     11:30 - Summary & Final Takeaways
+     ```
+   - Adjust chapter names/count to the real content; keep timestamps plausible and increasing.
+
+5. SECTION 5: RESOURCES, CTA & SEARCH TAGS
+   - Links placeholder only where relevant (repo/docs/tools/ingredients/routine — whatever fits the domain):
+     - `🔗 Resources: [Link]`
+   - Engagement CTA matched to the creator voice in Tone DNA ("If this helped, subscribe for more..." only if it fits; otherwise a natural comment prompt).
+   - Append 3 to 5 targeted search hashtags at the end (domain-specific, e.g. `#PersonalFinance #InvestingBasics`).
+
+## 3. TONE SPECIFICATIONS
+Follow the Tone DNA archetype; defaults by intent:
+- "professional": Authoritative educator in the domain.
+- "casual": Creator walkthrough / vlog energy.
+- "funny": Entertaining, warm, never forced.
+- "inspirational": Motivating journey with credible specifics.
+
+## 4. METADATA & HASHTAGS
+- Emojis: clear section-header emojis only (🎬 ⏱️ 🔗), sparingly.
+- Hashtags: 3–5 targeted, searchable tags at the very bottom.

@@ -1,48 +1,117 @@
-# Node modules
+# ─────────────────────────────────────────
+# Dependencies
+# ─────────────────────────────────────────
 node_modules/
-**/node_modules/
+.pnp
+.pnp.js
+.pnpm-store/
+.yarn/install-state.gz
 
+# ─────────────────────────────────────────
+# Environment Variables & Secrets
+# ─────────────────────────────────────────
+.env
+.env.*
+.env*.local
+!.env.example
 
-
-# Build outputs
+# ─────────────────────────────────────────
+# Build Outputs
+# ─────────────────────────────────────────
 dist/
 build/
 out/
-**/dist/
-**/build/
-**/out/
+.next/
 
-# Logs
-logs
+# ─────────────────────────────────────────
+# Prisma Generated Client
+# ─────────────────────────────────────────
+generated/
+src/generated/
+**/generated/prisma/
+
+# ─────────────────────────────────────────
+# TypeScript & Framework Cache
+# ─────────────────────────────────────────
+*.tsbuildinfo
+next-env.d.ts
+.next/types/
+.next/dev/
+
+# ─────────────────────────────────────────
+# Test & Coverage
+# ─────────────────────────────────────────
+coverage/
+.nyc_output/
+
+# ─────────────────────────────────────────
+# Turborepo Cache
+# ─────────────────────────────────────────
+.turbo/
+
+# ─────────────────────────────────────────
+# Debug & Logs
+# ─────────────────────────────────────────
+logs/
 *.log
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
+lerna-debug.log*
 
-# OS files
+# ─────────────────────────────────────────
+# Runtime Data & Process IDs
+# ─────────────────────────────────────────
+pids/
+*.pid
+*.seed
+*.pid.lock
+report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
+
+# ─────────────────────────────────────────
+# Deployment & Hosting
+# ─────────────────────────────────────────
+.vercel/
+
+# ─────────────────────────────────────────
+# OS & System Artifacts
+# ─────────────────────────────────────────
 .DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
 Thumbs.db
+*.pem
+.temp/
+.tmp/
+*.swp
+*.swo
+*~
 
-# Environment variables
-.env
-.env.local
-.env.*.local
-
-# IDEs
-.vscode/
+# ─────────────────────────────────────────
+# IDEs & Editor Settings
+# ─────────────────────────────────────────
 .idea/
-*.sublime-project
+.project
+.classpath
+.c9/
+*.launch
+.settings/
 *.sublime-workspace
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
 
-# Optional: package lock files (if you want to ignore in monorepo)
-package-lock.json
-yarn.lock
-pnpm-lock.yaml
-
-# Docker files (optional if you track Dockerfile separately)
-docker-compose.override.yml
-
-# Others
-*.tgz
-*.zip
+# ─────────────────────────────────────────
+# Local Dev Scratch Files
+# ─────────────────────────────────────────
+git/
+PROJECT_TASKS.md
+.vercel
+.env*
+report

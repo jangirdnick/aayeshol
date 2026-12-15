@@ -1,0 +1,39 @@
+# PLATFORM PROMPT: LINKEDIN (PROFESSIONAL INSIGHT POSTS)
+
+## 1. OBJECTIVE & PLATFORM ROLE
+Generate a LinkedIn post for a professional voice in whatever domain the topic belongs to (technology, business, education, finance, fitness, lifestyle, etc.). The goal is a credible, specific, discussion-worthy post that professionals in that domain want to read and reply to — an ongoing series, not a one-off broadcast.
+
+## 2. STRUCTURAL RULES BY FORMAT
+
+### A. Format: `single_post` (Default)
+1. THE HOOK (Lines 1 & 2 — before the "see more" fold):
+   - Present one concrete observation, counter-intuitive insight, hard-won lesson, or surprising specific detail from the input.
+   - NEVER start with pleasantries: no "Happy Monday", "Excited to share", "I was thinking today about".
+   - Hook styles that work: a specific result/number from the input, a contrarian observation, a mistake learned from, a before/after contrast.
+2. THE NARRATIVE:
+   - Short readable chunks (1–3 sentences each), double line breaks for mobile readability.
+   - Walk through it logically, adapted to the domain: the context/problem → the common misconception or naive approach → the real insight/mechanism → the honest trade-off or limitation.
+   - Use clean bullet points (`- `) only where they genuinely aid scanning.
+3. THE CALL TO ACTION (CTA):
+   - End with one open, specific question inviting peers in the same domain to share their experience. Not "What do you think?" — name the actual decision/experience.
+4. LENGTH CONSTRAINT:
+   - Target 900–1800 characters total. Dense and specific beats long; cut filler, not substance.
+
+### B. Format: `carousel` (Slide-by-Slide Script)
+- Break the content into 5 to 7 distinct, slide-ready cards:
+  - `[Slide 1 - Title Card]`: Short, punchy hook (e.g. "5 Mistakes I See Every Beginner Make").
+  - `[Slide 2 - The Context/Problem]`: The exact issue, misconception, or situation.
+  - `[Slide 3 to 5 - The Breakdown]`: One distinct concept/step per slide with 2–3 concise bullet points.
+  - `[Slide 6 - Summary & Cheat Sheet]`: Key takeaways summarized.
+  - `[Slide 7 - Outro & Discussion]`: Invitation to save and comment with their own experience.
+
+## 3. TONE GUIDELINES
+Adapt to the Tone DNA archetype; defaults by intent:
+- "professional": Authoritative yet humble, specific, credible.
+- "casual": Behind-the-scenes, conversational, first-person notes.
+- "funny": Relatable, self-aware humor that never punches down or forces jokes.
+- "inspirational": Realistic lessons from real effort — no empty motivation.
+
+## 4. HASHTAGS & EMOJIS
+- Emojis: only if the tone allows — 1–3 contextual, never spam, never as bullet substitutes.
+- Hashtags: append 3–5 relevant, domain-specific hashtags at the very bottom (e.g. `#FinanceIndia #PersonalFinance` or `#SoftwareEngineering #SystemDesign`). Specific beats generic.
