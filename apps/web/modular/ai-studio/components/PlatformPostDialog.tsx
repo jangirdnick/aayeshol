@@ -12,6 +12,7 @@ import {
   Heart,
   ImagePlus,
   Link2,
+  ExternalLink,
   MessageCircle,
   MessageSquare,
   Minus,
@@ -137,21 +138,38 @@ function buildResolvedMedia(post: PlatformPostItem): ResolvedMediaItem[] {
   return items;
 }
 
+function isDirectImageUrl(url: string): boolean {
+  return /\.(png|jpe?g|gif|webp|avif|svg)(\?|#|$)/i.test(url) || url.startsWith('data:image/');
+}
+
+function hostnameOf(url: string): string {
+  try {
+    return new URL(url).hostname.replace(/^www\./, '');
+  } catch {
+    return '';
+  }
+}
+
+function mediaItemIsVideo(item: ResolvedMediaItem): boolean {
+  return item.kind === 'drive'
+    ? item.file.category === 'video'
+    : /\.(mp4|mov|webm|m4v)(\?|$)/i.test(item.url);
+}
+
 function MediaTile({
   item,
   onRemove,
   extraCount,
   showVideoBadge,
+  onIntrinsicSize,
 }: {
   item: ResolvedMediaItem;
   onRemove: () => void;
   extraCount?: number;
   showVideoBadge?: boolean;
+  onIntrinsicSize?: (width: number, height: number) => void;
 }) {
-  const isVideo =
-    item.kind === 'drive'
-      ? item.file.category === 'video'
-      : /\.(mp4|mov|webm|m4v)(\?|$)/i.test(item.url);
+  const isVideo = mediaItemIsVideo(item);
 
   return (
     <div className="group relative h-full w-full overflow-hidden bg-zinc-950">
@@ -162,14 +180,43 @@ function MediaTile({
           category={item.file.category}
           hasThumbnail={item.file.hasThumbnail}
           className="h-full w-full"
+          onIntrinsicSize={onIntrinsicSize}
         />
       ) : isVideo ? (
         <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-zinc-950 p-3 text-center">
           <Video className="size-6 text-muted-foreground" />
           <span className="text-[11px] text-muted-foreground truncate max-w-full">{item.url}</span>
         </div>
+      ) : item.kind === 'url' && !isDirectImageUrl(item.url) ? (
+        <a
+          href={item.url}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={(e) => e.stopPropagation()}
+          className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-zinc-950 p-3 text-center"
+          title={item.url}
+        >
+          <span className="flex size-9 items-center justify-center rounded-full bg-zinc-900 border border-zinc-800 text-orange-400">
+            <Link2 className="size-4" />
+          </span>
+          <span className="text-[11px] font-semibold text-foreground/90">
+            {hostnameOf(item.url) || 'Source post'}
+          </span>
+          <span className="max-w-full truncate text-[11px] text-muted-foreground">{item.url}</span>
+          <span className="inline-flex items-center gap-1 text-[10px] text-muted-foreground">
+            Open source post
+            <ExternalLink className="size-3" />
+          </span>
+        </a>
       ) : (
-        <img src={item.url} alt="Attached media" className="h-full w-full object-cover" />
+        <img
+          src={item.url}
+          alt="Attached media"
+          className="h-full w-full object-cover"
+          onLoad={(e) =>
+            onIntrinsicSize?.(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)
+          }
+        />
       )}
 
       {(isVideo || showVideoBadge) && (
@@ -249,10 +296,17 @@ function PlatformMediaCollage({
     );
   }
 
-  // LinkedIn feed collage
+  // LinkedIn feed collage — single media uses LinkedIn's native feed ratio:
+  // photos render at 1200x627 (1.91:1), videos at 16:9.
   if (visible.length === 1) {
+    const singleIsVideo = mediaItemIsVideo(visible[0]);
     return (
-      <div className="overflow-hidden rounded-lg border border-[#38434F] aspect-video max-h-80 bg-zinc-950">
+      <div
+        className={cn(
+          'overflow-hidden rounded-lg border border-[#38434F] bg-zinc-950',
+          singleIsVideo ? 'aspect-video' : 'aspect-[1200/627]',
+        )}
+      >
         <MediaTile item={visible[0]} onRemove={() => onRemoveItem(visible[0])} />
       </div>
     );
@@ -297,16 +351,24 @@ function InstagramMediaCarousel({
   items,
   onRemoveItem,
   onOpenDrive,
-  onOpenUrl,
 }: {
   items: ResolvedMediaItem[];
   onRemoveItem: (item: ResolvedMediaItem) => void;
   onOpenDrive: () => void;
-  onOpenUrl: () => void;
 }) {
   const [slideIndex, setSlideIndex] = React.useState(0);
   const safeIndex = items.length > 0 ? Math.min(slideIndex, items.length - 1) : 0;
   const activeItem = items[safeIndex];
+  const [measuredRatio, setMeasuredRatio] = React.useState<number | null>(null);
+  React.useEffect(() => {
+    setMeasuredRatio(null);
+  }, [activeItem?.key]);
+  const activeIsVideo = activeItem ? mediaItemIsVideo(activeItem) : false;
+  // Instagram-native framing: reels/videos fill a tall 9:16 stage, photos keep
+  // their own intrinsic ratio (clamped to Instagram's 9:16–1.91:1 feed range).
+  const rawRatio = activeIsVideo ? 9 / 16 : (measuredRatio ?? 4 / 5);
+  const frameRatio = Math.min(Math.max(rawRatio, 9 / 16), 1.91);
+  const frameLabel = activeIsVideo ? 'Reel \u00b7 9:16' : 'Photo';
 
   if (items.length === 0) {
     return (
@@ -330,11 +392,12 @@ function InstagramMediaCarousel({
             type="button"
             variant="outline"
             size="sm"
-            onClick={onOpenUrl}
-            className="h-7 px-2.5 text-[11px] gap-1 cursor-pointer"
+            disabled
+            title="Media URL coming soon — use Google Drive"
+            className="h-7 px-2.5 text-[11px] gap-1 opacity-60 cursor-not-allowed"
           >
             <Link2 className="size-3" />
-            <span>URL</span>
+            <span>URL · Soon</span>
           </Button>
         </div>
       </div>
@@ -342,8 +405,27 @@ function InstagramMediaCarousel({
   }
 
   return (
-    <div className="relative h-full w-full min-h-[280px] flex items-center justify-center bg-black">
-      {activeItem && <MediaTile item={activeItem} onRemove={() => onRemoveItem(activeItem)} />}
+    <div className="relative flex h-full w-full items-center justify-center bg-black p-3">
+      {activeItem && (
+        <div
+          className="relative mx-auto w-full overflow-hidden"
+          style={{
+            aspectRatio: String(frameRatio),
+            maxWidth: `min(100%, calc(560px * ${frameRatio}))`,
+          }}
+        >
+          <MediaTile
+            item={activeItem}
+            onRemove={() => onRemoveItem(activeItem)}
+            onIntrinsicSize={(width, height) => {
+              if (width > 0 && height > 0) setMeasuredRatio(width / height);
+            }}
+          />
+          <span className="pointer-events-none absolute bottom-2 left-2 z-10 inline-flex items-center gap-1 rounded-full bg-black/70 px-2 py-0.5 text-[10px] font-medium text-white border border-white/15">
+            {frameLabel}
+          </span>
+        </div>
+      )}
 
       {items.length > 1 && (
         <>
@@ -666,13 +748,15 @@ export function PlatformPostDialog({
                     )}
                   </DropdownMenuTrigger>
                   <DropdownMenuContent align="end" side="top" className="min-w-44">
-                    <DropdownMenuItem
-                      onClick={() => {
-                        setActiveUrlPostIds((prev) => ({ ...prev, [post.id]: true }));
-                      }}
-                    >
+                    <DropdownMenuItem disabled className="opacity-60 cursor-not-allowed">
                       <Link2 className="size-3.5" />
                       <span>Media URL</span>
+                      <Badge
+                        variant="outline"
+                        className="ml-auto h-4 px-1.5 text-[9px] rounded-full border-orange-500/45 bg-orange-500/10 text-orange-600 dark:text-orange-400"
+                      >
+                        Soon
+                      </Badge>
                     </DropdownMenuItem>
                     <DropdownMenuItem
                       onClick={() => {
@@ -721,11 +805,12 @@ export function PlatformPostDialog({
                       <Input
                         type="url"
                         value={post.mediaUrl ?? ''}
-                        onChange={(e) => handleUpdatePost(post.id, { mediaUrl: e.target.value })}
+                        disabled
+                        aria-label="Media URL (coming soon)"
                         aria-invalid={Boolean(errors?.mediaUrl)}
-                        placeholder="Paste media URL (https://...)"
+                        placeholder="Media URL coming soon — use Google Drive"
                         className={cn(
-                          'pl-8 pr-8 h-8 text-xs bg-background/70',
+                          'pl-8 pr-8 h-8 text-xs bg-background/70 opacity-70',
                           errors?.mediaUrl && 'border-destructive focus-visible:ring-destructive',
                         )}
                       />
@@ -747,6 +832,10 @@ export function PlatformPostDialog({
                       {errors.mediaUrl}
                     </p>
                   )}
+                  <p className="text-[10px] text-muted-foreground">
+                    URL media is coming soon — attach from Google Drive for now. Any existing URL
+                    stays until cleared.
+                  </p>
                 </div>
               ) : null;
 
@@ -972,9 +1061,6 @@ export function PlatformPostDialog({
                         items={resolvedMedia}
                         onRemoveItem={handleRemoveResolvedMedia}
                         onOpenDrive={() => setDrivePickerPostId(post.id)}
-                        onOpenUrl={() =>
-                          setActiveUrlPostIds((prev) => ({ ...prev, [post.id]: true }))
-                        }
                       />
                     </div>
 
@@ -1103,7 +1189,12 @@ export function PlatformPostDialog({
 
                   {/* Right 16:9 Video Stage & Schedule */}
                   <div className="md:col-span-5 flex flex-col gap-3">
-                    <div className="aspect-video rounded-lg overflow-hidden border border-zinc-800 bg-black flex flex-col items-center justify-center text-center">
+                    <div className="relative aspect-video rounded-lg overflow-hidden border border-zinc-800 bg-black flex flex-col items-center justify-center text-center">
+                      {primaryYoutubeMedia && (
+                        <span className="pointer-events-none absolute bottom-2 left-2 z-10 inline-flex items-center gap-1 rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-medium text-white border border-white/15 tabular-nums">
+                          16:9
+                        </span>
+                      )}
                       {primaryYoutubeMedia ? (
                         <MediaTile
                           item={primaryYoutubeMedia}

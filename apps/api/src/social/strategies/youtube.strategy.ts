@@ -8,7 +8,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import type { Request } from 'express';
 import { Platform } from '../../generated/prisma/client.js';
-import { OAUTH_SCOPES } from '../constants/social.constants.js';
+import { OAUTH_SCOPES, normalizeOAuthCallbackUrl } from '../constants/social.constants.js';
 import type { SocialAuthProfile } from '../types/social.types.js';
 
 /**
@@ -31,10 +31,33 @@ export class YoutubeStrategy extends PassportStrategy(GoogleStrategy, 'youtube',
     super({
       clientID: configService.getOrThrow<string>('YOUTUBE_CLIENT_ID'),
       clientSecret: configService.getOrThrow<string>('YOUTUBE_CLIENT_SECRET'),
-      callbackURL: configService.getOrThrow<string>('YOUTUBE_CALLBACK_URL'),
+      callbackURL: normalizeOAuthCallbackUrl(
+        configService.getOrThrow<string>('YOUTUBE_CALLBACK_URL'),
+      ),
       scope: [...OAUTH_SCOPES.YOUTUBE],
       passReqToCallback: true,
     });
+    this.logger.log(
+      `OAuth callback URL configured: ${normalizeOAuthCallbackUrl(configService.getOrThrow<string>('YOUTUBE_CALLBACK_URL'))}`,
+    );
+  }
+
+  /**
+   * Force a fresh consent screen + refresh token on every connect/reconnect.
+   * Without `access_type=offline` + `prompt=consent`, Google may reuse the
+   * originally granted scope subset (e.g. missing yt-analytics.readonly) and
+   * skip issuing a refresh token, which silently breaks Analytics API calls
+   * and token renewal. `include_granted_scopes` keeps previously granted
+   * scopes while adding any newly requested ones.
+   */
+  authorizationParams(options: Record<string, unknown>): Record<string, string> {
+    const params = super.authorizationParams(options) as Record<string, string>;
+    return {
+      ...params,
+      access_type: 'offline',
+      prompt: 'consent',
+      include_granted_scopes: 'true',
+    };
   }
 
   /**

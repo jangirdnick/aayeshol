@@ -161,7 +161,9 @@ model SocialPost {
   likesCount     Int?       /// Synced engagement metrics (T4 analytics sync)
   commentsCount  Int?
   sharesCount    Int?
-  viewCount      Int?
+  viewCount      Int?       /// Platform plays/views/impressions depending on platform
+  savesCount     Int?       /// Instagram saves (per-media insights)
+  mediaType      String?    /// Platform content type: IMAGE | VIDEO | REEL | CAROUSEL | STORY | SHORT | VIDEO_POST | POST
   analyticsSyncedAt DateTime? /// Last successful analytics sync
   aiStudioContext  Json?       /// Full AI Studio state snapshot for drafts (T0 persistence)
   createdAt     DateTime   @default(now())
@@ -179,3 +181,4 @@ model SocialPost {
   @@index([threadGroupId])
   @@index([accountId])
 }
+

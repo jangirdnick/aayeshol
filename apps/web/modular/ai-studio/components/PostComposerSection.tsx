@@ -147,11 +147,11 @@ export function PostComposerSection({
               <div className="flex size-8 items-center justify-center rounded-lg bg-background text-foreground border border-border">
                 <PenLine className="size-4" />
               </div>
-              <div className="flex flex-col gap-0.5 min-w-0">
+              <div className="flex flex-col gap-2 min-w-0">
                 <CardTitle className="text-sm font-semibold">Post Workspace</CardTitle>
                 {generatedTitle || onGeneratedTitleChange ? (
                   <CardDescription className="text-xs">
-                    <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400 font-medium">
+                    <span className="inline-flex items-center gap-0.5  font-medium">
                       <Sparkles className="size-3 shrink-0" />
                       {onGeneratedTitleChange ? (
                         <input
@@ -160,7 +160,7 @@ export function PostComposerSection({
                           maxLength={160}
                           aria-label="Master title (editable)"
                           title="Master title — edit before generating, saving, or publishing"
-                          className="w-full min-w-0 bg-transparent font-medium text-emerald-600 dark:text-emerald-400 outline-none truncate placeholder:text-emerald-600/50 focus:ring-1 focus:ring-emerald-500/40 rounded px-0.5"
+                          className="w-full min-w-100 max-w-240 px-1 bg-transparent font-medium   outline-none truncate placeholder:text-muted-foreground/50 focus:border-b focus:border-foreground/20 rounded"
                           placeholder="Master title — type your own or let AI generate"
                         />
                       ) : (

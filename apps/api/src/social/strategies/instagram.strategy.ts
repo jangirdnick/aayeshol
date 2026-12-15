@@ -4,7 +4,7 @@ import { Strategy as OAuth2Strategy } from 'passport-oauth2';
 import { ConfigService } from '@nestjs/config';
 import type { Request } from 'express';
 import { Platform } from '../../generated/prisma/client.js';
-import { OAUTH_SCOPES } from '../constants/social.constants.js';
+import { OAUTH_SCOPES, normalizeOAuthCallbackUrl } from '../constants/social.constants.js';
 import type { SocialAuthProfile } from '../types/social.types.js';
 
 interface InstagramProfileResponse {
@@ -43,7 +43,9 @@ export class InstagramStrategy extends PassportStrategy(OAuth2Strategy, 'instagr
       tokenURL: 'https://api.instagram.com/oauth/access_token',
       clientID: configService.getOrThrow<string>('INSTAGRAM_CLIENT_ID'),
       clientSecret: configService.getOrThrow<string>('INSTAGRAM_CLIENT_SECRET'),
-      callbackURL: configService.getOrThrow<string>('INSTAGRAM_CALLBACK_URL'),
+      callbackURL: normalizeOAuthCallbackUrl(
+        configService.getOrThrow<string>('INSTAGRAM_CALLBACK_URL'),
+      ),
       scope: [...OAUTH_SCOPES.INSTAGRAM],
       scopeSeparator: ',',
       passReqToCallback: true,

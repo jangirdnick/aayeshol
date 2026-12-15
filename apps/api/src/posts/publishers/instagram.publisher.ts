@@ -9,6 +9,7 @@ import type {
   PublishExecutionOutput,
   SocialPlatformPublisher,
 } from './publisher.interface.js';
+import { isSocialPageUrl } from '../utils/url-media.util.js';
 
 interface SignedProxyPayload {
   uid: string;
@@ -222,8 +223,24 @@ export class InstagramPublisherService implements SocialPlatformPublisher {
   }
 
   async publish(input: PublishExecutionInput): Promise<PublishExecutionOutput> {
-    const urlMedia = input.mediaUrls.map((u) => u.trim()).filter((u) => /^https?:\/\//i.test(u));
+    const allUrlMedia = input.mediaUrls.map((u) => u.trim()).filter((u) => /^https?:\/\//i.test(u));
     const driveFileIds = input.driveFileIds.filter((id) => Boolean(id?.trim()));
+
+    // Social post *page* links (watch/reel/post pages) are not media files —
+    // Graph API would reject them cryptically. Fail fast with a clear fix,
+    // or skip them when real media is also attached.
+    const pageUrls = allUrlMedia.filter((u) => isSocialPageUrl(u));
+    const urlMedia = allUrlMedia.filter((u) => !isSocialPageUrl(u));
+    if (pageUrls.length > 0) {
+      if (urlMedia.length === 0 && driveFileIds.length === 0) {
+        throw new BadRequestException(
+          'Instagram mediaUrl points to a social post page, not a direct media file. Attach the image/video file itself (or a Google Drive upload) instead of the post link.',
+        );
+      }
+      this.logger.warn(
+        `Skipping ${pageUrls.length} social page URL(s) as Instagram media (not direct files).`,
+      );
+    }
 
     if (urlMedia.length === 0 && driveFileIds.length === 0) {
       throw new BadRequestException(

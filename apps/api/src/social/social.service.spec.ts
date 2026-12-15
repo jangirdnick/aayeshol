@@ -1,21 +1,41 @@
-import { describe, it, expect, beforeEach, vi, type Mocked } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi, type Mocked } from 'vitest';
 import {
   BadRequestException,
   ConflictException,
   NotFoundException,
   UnauthorizedException,
 } from '@nestjs/common';
-import { SocialService } from './social.service.js';
-import { PrismaService } from '../prisma/prisma.service.js';
-import { RedisService } from '../infrastructure/redis/redis.service.js';
-import { MailService } from '../infrastructure/mail/mail.service.js';
+import type { Request, Response } from 'express';
 import { ConfigService } from '@nestjs/config';
+import type { PrismaService } from '../prisma/prisma.service.js';
+import type { RedisService } from '../infrastructure/redis/redis.service.js';
+import type { MailService } from '../infrastructure/mail/mail.service.js';
 import { Platform } from '../generated/prisma/client.js';
+import { SocialService } from './social.service.js';
 import type { SocialAuthProfile } from './types/social.types.js';
+import { deriveEncryptionKey, encryptToken } from './utils/crypto.util.js';
+
+interface MockPrisma {
+  user: {
+    findUnique: ReturnType<typeof vi.fn>;
+  };
+  socialAccount: {
+    findUnique: ReturnType<typeof vi.fn>;
+    findFirst: ReturnType<typeof vi.fn>;
+    findMany: ReturnType<typeof vi.fn>;
+    delete: ReturnType<typeof vi.fn>;
+    upsert: ReturnType<typeof vi.fn>;
+  };
+  socialToken: {
+    findUnique: ReturnType<typeof vi.fn>;
+    update: ReturnType<typeof vi.fn>;
+  };
+  $transaction: ReturnType<typeof vi.fn>;
+}
 
 describe('SocialService', () => {
   let service: SocialService;
-  let prisma: any;
+  let prisma: MockPrisma;
   let redis: Mocked<RedisService>;
   let mailService: Mocked<MailService>;
   let configService: Mocked<ConfigService>;
@@ -37,19 +57,20 @@ describe('SocialService', () => {
       },
       socialToken: {
         findUnique: vi.fn(),
+        update: vi.fn(),
       },
-      $transaction: vi.fn((callback) => callback(prisma)),
-    } as any;
+      $transaction: vi.fn((callback: (tx: MockPrisma) => unknown) => callback(prisma)),
+    };
 
     redis = {
       getObject: vi.fn(),
       setObject: vi.fn(),
       del: vi.fn(),
-    } as any;
+    } as unknown as Mocked<RedisService>;
 
     mailService = {
       sendEmail: vi.fn().mockResolvedValue({ id: 'mock-mail-id' }),
-    } as any;
+    } as unknown as Mocked<MailService>;
 
     configService = {
       get: vi.fn((key: string) => {
@@ -61,9 +82,14 @@ describe('SocialService', () => {
         if (key === 'JWT_ACCESS_SECRET') return mockEncryptionKey;
         return 'test-secret';
       }),
-    } as any;
+    } as unknown as Mocked<ConfigService>;
 
-    service = new SocialService(prisma, redis, mailService, configService);
+    service = new SocialService(
+      prisma as unknown as PrismaService,
+      redis,
+      mailService,
+      configService,
+    );
   });
 
   describe('createOAuthState', () => {
@@ -142,18 +168,18 @@ describe('SocialService', () => {
       tokenExpiry: new Date(Date.now() + 3600 * 1000),
     };
 
-    const mockRequest: any = {
+    const mockRequest = {
       headers: {
         'x-request-id': 'req-999',
         accept: 'application/json',
       },
       query: { format: 'json' },
       ip: '127.0.0.1',
-    };
+    } as unknown as Request;
 
-    const mockResponse: any = {
+    const mockResponse = {
       redirect: vi.fn(),
-    };
+    } as unknown as Response;
 
     it('should throw UnauthorizedException if initiating user does not exist in DB', async () => {
       redis.getObject.mockResolvedValueOnce({
@@ -180,7 +206,7 @@ describe('SocialService', () => {
         id: 'user-initiating',
         name: 'Alice',
         email: 'alice@example.com',
-      } as any);
+      });
 
       // Existing account owned by Bob
       prisma.socialAccount.findUnique.mockResolvedValueOnce({
@@ -188,7 +214,7 @@ describe('SocialService', () => {
         provider: Platform.YOUTUBE,
         providerId: 'yt-channel-123',
         userId: 'user-bob',
-      } as any);
+      });
 
       await expect(
         service.handleOAuthCallback('state-1', mockProfile, mockResponse, mockRequest),
@@ -206,7 +232,7 @@ describe('SocialService', () => {
         id: 'user-alice',
         name: 'Alice',
         email: 'alice@example.com',
-      } as any);
+      });
 
       prisma.socialAccount.findUnique.mockResolvedValueOnce(null); // No previous connection
       prisma.socialAccount.upsert.mockResolvedValueOnce({
@@ -217,7 +243,7 @@ describe('SocialService', () => {
         email: 'creator@example.com',
         avatar: 'https://example.com/avatar.jpg',
         updatedAt: new Date(),
-      } as any);
+      });
 
       const result = await service.handleOAuthCallback(
         'state-1',
@@ -265,7 +291,7 @@ describe('SocialService', () => {
         id: 'user-alice',
         name: 'Alice',
         email: 'alice@example.com',
-      } as any);
+      });
 
       // Previous account with stored encrypted refresh token
       prisma.socialAccount.findUnique.mockResolvedValueOnce({
@@ -276,14 +302,14 @@ describe('SocialService', () => {
         tokenData: {
           refreshToken: 'existing-encrypted-refresh-token',
         },
-      } as any);
+      });
 
       prisma.socialAccount.upsert.mockResolvedValueOnce({
         id: 'acc-1',
         provider: Platform.YOUTUBE,
         name: 'Test YouTube Channel',
         updatedAt: new Date(),
-      } as any);
+      });
 
       await service.handleOAuthCallback(
         'state-1',
@@ -318,7 +344,7 @@ describe('SocialService', () => {
         id: 'user-alice',
         name: 'Alice',
         email: 'alice@example.com',
-      } as any);
+      });
 
       prisma.socialAccount.findUnique.mockResolvedValueOnce(null);
       prisma.socialAccount.upsert.mockResolvedValueOnce({
@@ -326,7 +352,7 @@ describe('SocialService', () => {
         provider: Platform.YOUTUBE,
         name: 'Test Channel',
         updatedAt: new Date(),
-      } as any);
+      });
 
       // Email service throws error
       mailService.sendEmail.mockRejectedValueOnce(new Error('Resend network timeout'));
@@ -362,7 +388,7 @@ describe('SocialService', () => {
             tokenExpiry: new Date(),
           },
         },
-      ] as any);
+      ]);
 
       const accounts = await service.getConnectedAccounts('user-123');
 
@@ -390,14 +416,75 @@ describe('SocialService', () => {
         id: 'acc-xyz',
         userId: 'user-123',
         provider: Platform.LINKEDIN,
-      } as any);
-      prisma.socialAccount.delete.mockResolvedValueOnce({} as any);
+      });
+      prisma.socialAccount.delete.mockResolvedValueOnce({});
 
       await service.disconnectAccount('user-123', 'acc-xyz');
 
       expect(prisma.socialAccount.delete).toHaveBeenCalledWith({
         where: { id: 'acc-xyz' },
       });
+    });
+  });
+
+  describe('getDecryptedTokens (inline refresh for short-lived tokens)', () => {
+    const key = deriveEncryptionKey(mockEncryptionKey);
+
+    beforeEach(() => {
+      prisma.socialToken.update = vi.fn().mockResolvedValue({});
+      vi.mocked(configService.get).mockImplementation((k: string) => {
+        if (k === 'ENCRYPTION_KEY') return mockEncryptionKey;
+        if (k === 'FRONTEND_URL') return mockFrontendUrl;
+        if (k === 'YOUTUBE_CLIENT_ID') return 'yt-client-id';
+        if (k === 'YOUTUBE_CLIENT_SECRET') return 'yt-client-secret';
+        return null;
+      });
+    });
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it('refreshes an expired YouTube access token instead of returning it', async () => {
+      prisma.socialToken.findUnique.mockResolvedValueOnce({
+        accessToken: encryptToken('expired-access', key),
+        refreshToken: encryptToken('valid-refresh', key),
+        tokenExpiry: new Date(Date.now() - 1000),
+        socialAccount: { provider: Platform.YOUTUBE },
+      });
+      const fetchMock = vi.fn().mockResolvedValue({
+        ok: true,
+        json: async () => ({ access_token: 'fresh-access', expires_in: 3600 }),
+      });
+      vi.stubGlobal('fetch', fetchMock);
+
+      const tokens = await service.getDecryptedTokens('acc-yt');
+
+      expect(fetchMock).toHaveBeenCalledWith(
+        'https://oauth2.googleapis.com/token',
+        expect.objectContaining({ method: 'POST' }),
+      );
+      expect(tokens.accessToken).toBe('fresh-access');
+      expect(prisma.socialToken.update).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { socialAccountId: 'acc-yt' } }),
+      );
+    });
+
+    it('returns a still-valid YouTube token without calling the refresh endpoint', async () => {
+      prisma.socialToken.findUnique.mockResolvedValueOnce({
+        accessToken: encryptToken('still-valid', key),
+        refreshToken: encryptToken('valid-refresh', key),
+        tokenExpiry: new Date(Date.now() + 3600_000),
+        socialAccount: { provider: Platform.YOUTUBE },
+      });
+      const fetchMock = vi.fn();
+      vi.stubGlobal('fetch', fetchMock);
+
+      const tokens = await service.getDecryptedTokens('acc-yt');
+
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(tokens.accessToken).toBe('still-valid');
+      expect(prisma.socialToken.update).not.toHaveBeenCalled();
     });
   });
 });

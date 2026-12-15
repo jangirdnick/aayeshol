@@ -122,7 +122,7 @@ Expected `400 Bad Request` (since `base_content` is empty and `'tiktok'` is not 
         "platform": "twitter",
         "content": [
           "1/ Most AI wrappers burn Redis & DB writes just to pass state between agents.\n\nWe moved our 3-priority NestJS pipeline to in-memory AsyncLocalStorage (nestjs-cls).",
-          "2/ Priority 1 (Groq LPU) extracts Tone DNA + Master Title.\nPriority 2 runs X, LinkedIn, IG & YT agents in parallel.\nPriority 3 calculates 24/7 peak schedules with 0 LLM tokens.",
+          "2/ Priority 1 (OpenRouter FIRST -> SECOND -> Gemini) extracts Tone DNA + Master Title.\nPriority 2 runs X, LinkedIn, IG & YT agents in parallel.\nPriority 3 calculates 24/7 peak schedules with 0 LLM tokens.",
           "3/ Result: Faster responses, cleaner telemetry isolation, and zero Redis bloat."
         ],
         "character_count": 462

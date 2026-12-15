@@ -7,6 +7,7 @@ import type {
   PublishExecutionOutput,
   SocialPlatformPublisher,
 } from './publisher.interface.js';
+import { downloadImageFromUrl } from '../utils/url-media.util.js';
 
 @Injectable()
 export class LinkedInPublisherService implements SocialPlatformPublisher {
@@ -28,53 +29,67 @@ export class LinkedInPublisherService implements SocialPlatformPublisher {
   ): Promise<string> {
     const retrieved = await this.driveService.downloadToTempFile(userId, fileId);
     try {
-      const initRes = await fetch('https://api.linkedin.com/rest/images?action=initializeUpload', {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          'Content-Type': 'application/json',
-          'Linkedin-Version': this.linkedInVersion,
-          'X-Restli-Protocol-Version': '2.0.0',
-        },
-        body: JSON.stringify({
-          initializeUploadRequest: {
-            owner: personUrn,
-          },
-        }),
-      });
-
-      if (!initRes.ok) {
-        const text = await initRes.text();
-        throw new BadRequestException(`LinkedIn image init failed (${initRes.status}): ${text}`);
-      }
-
-      const initData = (await initRes.json()) as {
-        value?: { uploadUrl?: string; image?: string };
-      };
-      const uploadUrl = initData.value?.uploadUrl;
-      const imageUrn = initData.value?.image;
-
-      if (!uploadUrl || !imageUrn) {
-        throw new BadRequestException('LinkedIn image upload URL missing.');
-      }
-
-      const putRes = await fetch(uploadUrl, {
-        method: 'PUT',
-        headers: {
-          Authorization: `Bearer ${accessToken}`,
-          'Content-Type': retrieved.mimeType,
-        },
-        body: new Uint8Array(retrieved.buffer),
-      });
-
-      if (!putRes.ok) {
-        throw new BadRequestException(`LinkedIn binary image upload failed (${putRes.status}).`);
-      }
-
-      return imageUrn;
+      return await this.uploadImageBytes(
+        accessToken,
+        personUrn,
+        retrieved.buffer,
+        retrieved.mimeType,
+      );
     } finally {
       await retrieved.cleanup();
     }
+  }
+
+  private async uploadImageBytes(
+    accessToken: string,
+    personUrn: string,
+    buffer: Buffer,
+    mimeType: string,
+  ): Promise<string> {
+    const initRes = await fetch('https://api.linkedin.com/rest/images?action=initializeUpload', {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+        'Linkedin-Version': this.linkedInVersion,
+        'X-Restli-Protocol-Version': '2.0.0',
+      },
+      body: JSON.stringify({
+        initializeUploadRequest: {
+          owner: personUrn,
+        },
+      }),
+    });
+
+    if (!initRes.ok) {
+      const text = await initRes.text();
+      throw new BadRequestException(`LinkedIn image init failed (${initRes.status}): ${text}`);
+    }
+
+    const initData = (await initRes.json()) as {
+      value?: { uploadUrl?: string; image?: string };
+    };
+    const uploadUrl = initData.value?.uploadUrl;
+    const imageUrn = initData.value?.image;
+
+    if (!uploadUrl || !imageUrn) {
+      throw new BadRequestException('LinkedIn image upload URL missing.');
+    }
+
+    const putRes = await fetch(uploadUrl, {
+      method: 'PUT',
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': mimeType,
+      },
+      body: new Uint8Array(buffer),
+    });
+
+    if (!putRes.ok) {
+      throw new BadRequestException(`LinkedIn binary image upload failed (${putRes.status}).`);
+    }
+
+    return imageUrn;
   }
 
   async publish(input: PublishExecutionInput): Promise<PublishExecutionOutput> {
@@ -89,6 +104,17 @@ export class LinkedInPublisherService implements SocialPlatformPublisher {
         input.userId,
         input.driveFileIds[0],
       );
+    } else {
+      const publicImageUrl = input.mediaUrls.find((u) => /^https?:\/\//i.test(u.trim()));
+      if (publicImageUrl) {
+        const downloaded = await downloadImageFromUrl(publicImageUrl.trim());
+        imageUrn = await this.uploadImageBytes(
+          accessToken,
+          authorUrn,
+          downloaded.buffer,
+          downloaded.mimeType,
+        );
+      }
     }
 
     const payload: Record<string, unknown> = {

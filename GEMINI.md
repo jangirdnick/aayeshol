@@ -11,7 +11,7 @@ This document serves as the primary repository-wide engineering manual and AI co
 - **Authentication**: Advanced 2-step OTP flow (Registration, Login, Password Reset) using short-lived JWT access tokens (8m), HTTP-only cookie-based refresh tokens (7h), UUIDv4 challenge IDs, and Redis-backed session caching with PostgreSQL fallback. Enforces strict regex validation for credentials.
 - **Social & Media Integrations**: Secure linking of external accounts (LinkedIn, X / Twitter, Meta / Instagram, YouTube, and Google Drive) via isolated Passport OAuth 2.0 / PKCE strategies (`apps/api/src/social`).
 - **Media Ingestion**: Google Drive integration acting as a high-capacity media source, streaming large image and video assets directly to background workers without overloading memory.
-- **AI Content Assistant**: Integration with the Gemini API to generate platform-tailored post captions, hashtags, and titles from user prompts.
+- **AI Content Assistant**: Multi-provider AI pipeline (OpenRouter + Google Gemini with API-key rotation and model-tier cascades; Groq removed) generating platform-tailored post captions, hashtags, and titles from prompts, URLs, and Drive/media attachments.
 - **Publishing & Scheduling**: Direct immediate publishing or delayed scheduling via BullMQ and Redis.
 - **Automated Delivery Engine**: Reliable background workers executing scheduled publications, handling retry logic, exponential backoff, rate limits, and failure recovery.
 - **Transactional Notifications**: Real-time email notifications (via Resend) alerting users of publication successes or failures.
@@ -80,7 +80,7 @@ aayeshol/
 | **Database & ORM**       | PostgreSQL + Prisma 7 (`@prisma/adapter-pg`, driver adapters)               |
 | **Caching & Queues**     | Redis (`@nestjs-modules/ioredis` / `ioredis`) + BullMQ                      |
 | **Email Service**        | Resend API (`resend`)                                                       |
-| **AI Assistant**         | Vercel AI SDK (`ai`), OpenRouter, Groq LPU, Google Gemini API               |
+| **AI Assistant**         | Vercel AI SDK (`ai`), OpenRouter + Google Gemini (multi-key pools, no Groq) |
 | **Frontend Framework**   | Next.js 16 (Turbopack, App Router) + React 19                               |
 | **Frontend Styling**     | Tailwind CSS v4 (`@tailwindcss/postcss`, PostCSS 8) + `tw-animate-css`      |
 | **Rich Text Editor**     | Quill (`quill` v2) wrapped in `components/ui/rich-text-editor.tsx`          |
@@ -142,7 +142,7 @@ Issue Refresh Token (HTTP-Only Secure Cookie - 7 hours lifetime)
 2. Enqueue Job: The API creates a post record in DB and enqueues a delayed job in BullMQ (backed by Redis).
 3. Background Worker: At the target time, a dedicated BullMQ worker process picks up the job.
 4. Data Hydration: Worker queries Prisma for post payload, decrypted social access tokens, and author details.
-5. Media Streaming: If media is attached, the worker streams media files directly from connected Google Drive.
+5. Media Streaming: If media is attached, the worker streams media files from connected Google Drive, or downloads direct media URLs (social post *page* links are rejected with an actionable error — they are not media files).
 6. Multi-Platform Publishing: Worker calls target social media adapters (LinkedIn, X, Instagram, YouTube).
 7. Status Persistence: Worker updates post and execution logs in PostgreSQL (e.g. PUBLISHED, FAILED).
 8. Notification: Worker triggers MailService (Resend) to email the author regarding the outcome.

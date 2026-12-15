@@ -13,6 +13,8 @@ interface DriveThumbnailProps {
   hasThumbnail: boolean;
   className?: string;
   enabled?: boolean;
+  /** Reports the intrinsic pixel size once the preview loads (for platform-ratio framing). */
+  onIntrinsicSize?: (width: number, height: number) => void;
 }
 
 export function formatDriveFileSize(bytes: number | null): string {
@@ -31,6 +33,7 @@ export function DriveThumbnail({
   hasThumbnail,
   className,
   enabled = true,
+  onIntrinsicSize,
 }: DriveThumbnailProps) {
   const { previewUrl, isLoading, isError } = useDriveFilePreview(fileId, enabled && hasThumbnail);
 
@@ -45,7 +48,15 @@ export function DriveThumbnail({
       )}
     >
       {previewUrl && !isError ? (
-        <img src={previewUrl} alt={name} loading="lazy" className="h-full w-full object-cover" />
+        <img
+          src={previewUrl}
+          alt={name}
+          loading="lazy"
+          className="h-full w-full object-cover"
+          onLoad={(e) =>
+            onIntrinsicSize?.(e.currentTarget.naturalWidth, e.currentTarget.naturalHeight)
+          }
+        />
       ) : (
         <FallbackIcon
           className={cn('size-6 opacity-75', isLoading && hasThumbnail && 'animate-pulse')}

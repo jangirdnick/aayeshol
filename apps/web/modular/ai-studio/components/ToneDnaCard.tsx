@@ -141,7 +141,7 @@ export function ToneDnaCard({
                   [
                     { id: 'sample', label: 'Sample' },
                     { id: 'drive', label: `Drive (${driveFiles.length})` },
-                    { id: 'urls', label: `URL (${referenceUrls.length})` },
+                    { id: 'urls', label: `URL (${referenceUrls.length}) · Soon` },
                   ] as const
                 ).map((tab) => (
                   <Button
@@ -280,13 +280,25 @@ export function ToneDnaCard({
 
           {toneTab === 'urls' && (
             <div className="flex flex-col gap-2.5">
-              <div className="flex items-center gap-2">
+              <div className="flex items-start gap-2 rounded-lg border border-orange-500/35 bg-orange-500/[0.06] px-3 py-2 text-[11px] text-orange-700 dark:text-orange-300">
+                <Badge
+                  variant="outline"
+                  className="shrink-0 rounded-full border-orange-500/45 bg-orange-500/10 px-1.5 text-[9px] text-orange-600 dark:text-orange-400"
+                >
+                  Soon
+                </Badge>
+                <span>
+                  URL references are coming soon. For now, attach screenshots, images, or videos
+                  from Google Drive, or paste a writing sample.
+                </span>
+              </div>
+              <div className="flex items-center gap-2 opacity-60">
                 <div className="relative flex-1">
                   <LinkIcon className="size-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                   <Input
                     type="url"
                     value={urlInput}
-                    disabled={isGenerating}
+                    disabled
                     onChange={(e) => setUrlInput(e.target.value)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter') {
@@ -302,7 +314,7 @@ export function ToneDnaCard({
                   type="button"
                   variant="outline"
                   size="sm"
-                  disabled={isGenerating || !urlInput.trim()}
+                  disabled
                   onClick={handleAddToneUrl}
                   className="h-9 px-3 text-xs gap-1.5 cursor-pointer"
                 >

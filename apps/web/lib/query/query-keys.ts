@@ -57,6 +57,8 @@ export const queryKeys = {
     all: ['analytics'] as const,
     overview: (timeRange?: string) =>
       [...queryKeys.analytics.all, 'overview', timeRange ?? '30d'] as const,
+    platformReport: (filters: Record<string, unknown>) =>
+      [...queryKeys.analytics.all, 'platform-report', filters] as const,
   },
 
   /** Publishing Calendar & single-post thread hydration */

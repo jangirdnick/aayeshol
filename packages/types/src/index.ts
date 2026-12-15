@@ -6,3 +6,4 @@ export * from './drive.types.js';
 export * from './draft.types.js';
 export * from './publish.types.js';
 export * from './calendar.types.js';
+export * from './dashboard.types.js';

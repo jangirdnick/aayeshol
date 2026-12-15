@@ -44,6 +44,7 @@ export const OAUTH_SCOPES = {
    */
   YOUTUBE: [
     'https://www.googleapis.com/auth/youtube.force-ssl',
+    'https://www.googleapis.com/auth/yt-analytics.readonly',
     'https://www.googleapis.com/auth/drive.readonly',
     'https://www.googleapis.com/auth/userinfo.profile',
     'https://www.googleapis.com/auth/userinfo.email',
@@ -54,8 +55,22 @@ export const OAUTH_SCOPES = {
    * - Member Social: Write & publish (w_member_social) author's posts and media
    * - OpenID Connect: Basic identity, profile, and email verification (openid, profile, email)
    * Note: r_member_social is restricted to Community Management API partners and is not available to standard self-serve apps.
+   * - r_1st_connections_size is deliberately NOT requested by default: LinkedIn
+   *   rejects the whole authorization flow ("Scope ... is not authorized for your
+   *   application") when the scope is not enabled in the Developer Portal.
+   *   Enable it in the portal first, then set LINKEDIN_EXTRA_SCOPES=r_1st_connections_size
+   *   in env and reconnect — only then is it appended here.
    */
-  LINKEDIN: ['openid', 'profile', 'email', 'w_member_social'],
+  LINKEDIN: [
+    'openid',
+    'profile',
+    'email',
+    'w_member_social',
+    ...(process.env.LINKEDIN_EXTRA_SCOPES ?? '')
+      .split(',')
+      .map((v) => v.trim())
+      .filter(Boolean),
+  ],
 
   /**
    * X (Twitter) API v2 OAuth 2.0 Scopes:
@@ -75,7 +90,24 @@ export const OAUTH_SCOPES = {
    */
   INSTAGRAM: [
     'instagram_business_basic',
+    'instagram_business_manage_insights',
     'instagram_business_content_publish',
     'instagram_business_manage_comments',
   ],
 } as const;
+
+/**
+ * Normalizes an OAuth callback/redirect URL coming from env files.
+ * Production env values are often pasted with surrounding quotes, trailing
+ * ` # comment` annotations, or a trailing slash — any of those makes the URL
+ * sent to Google/LinkedIn differ from the registered value and OAuth fails
+ * with "redirect_uri does not match". Strip all three artifacts.
+ */
+export function normalizeOAuthCallbackUrl(raw: string): string {
+  const withoutComment = raw.trim().replace(/\s+#.*$/, '');
+  const withoutQuotes = withoutComment
+    .trim()
+    .replace(/^['"]|['"]$/g, '')
+    .trim();
+  return withoutQuotes.replace(/\/+$/, '');
+}

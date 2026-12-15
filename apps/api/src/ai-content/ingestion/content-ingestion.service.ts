@@ -1,7 +1,6 @@
 import { HttpException, Injectable, Logger } from '@nestjs/common';
 import type { ToneDnaInput } from '../dto/generate-content.dto.js';
 import { DriveService, type RetrievedTempDriveMedia } from '../../drive/drive.service.js';
-import { UrlScraperService } from './url-scraper.service.js';
 import { MediaVisionService } from './media-vision.service.js';
 import { sanitizeErrorMessage } from '../utils/error-sanitize.util.js';
 
@@ -11,7 +10,7 @@ const DRIVE_ANALYSIS_CONCURRENCY = 3;
 /**
  * ContentIngestionService
  *
- * Unified facade orchestrating URL scraping, Multimodal Vision analysis,
+ * Unified facade orchestrating Multimodal Vision analysis (URL ingestion Coming Soon),
  * and temporary Google Drive retrieval with strict cleanup guarantees.
  *
  * Resilience rules (production):
@@ -27,7 +26,6 @@ export class ContentIngestionService {
   private readonly logger = new Logger(ContentIngestionService.name);
 
   constructor(
-    private readonly urlScraper: UrlScraperService,
     private readonly mediaVision: MediaVisionService,
     private readonly driveService: DriveService,
   ) {}
@@ -58,12 +56,7 @@ export class ContentIngestionService {
 
       const tasks = toneDna.map(async (item, idx) => {
         if (this.isUrl(item)) {
-          if (this.isImageUrl(item)) {
-            const visualAnalysis = await this.mediaVision.analyzeScreenshotTone(item, signal);
-            return `[Tone Reference ${idx + 1} - Screenshot Analysis]:\n${visualAnalysis}`;
-          }
-          const scraped = await this.urlScraper.scrapeUrl(item);
-          return `[Tone Reference ${idx + 1} - Web Article/Post]:\n${scraped}`;
+          return `[Tone Reference ${idx + 1} - URL Coming Soon]: URL-based references are coming soon — attach the media from Google Drive or paste sample text instead.`;
         }
         return `[Tone Reference ${idx + 1} - Writing Sample]:\n${item}`;
       });
@@ -82,27 +75,15 @@ export class ContentIngestionService {
     // Case 2: Structured object { reference_urls, screenshot_urls, drive_file_ids, sample_text }
     if (typeof toneDna === 'object' && toneDna !== null) {
       if (Array.isArray(toneDna.reference_urls) && toneDna.reference_urls.length > 0) {
-        this.logger.log(
-          `Ingesting ${toneDna.reference_urls.length} reference URLs for Tone DNA...`,
+        this.logger.warn(
+          `Ignoring ${toneDna.reference_urls.length} Tone DNA reference URL(s): URL ingestion is coming soon — use Google Drive files or sample_text.`,
         );
-        const urlTasks = toneDna.reference_urls.map(async (url, idx) => {
-          const content = await this.urlScraper.scrapeUrl(url);
-          return `[Reference URL ${idx + 1}]:\n${content}`;
-        });
-        const urlResults = await Promise.allSettled(urlTasks);
-        this.logSettled(urlResults, 'reference URL');
-        urlResults.forEach((r) => r.status === 'fulfilled' && segments.push(r.value));
       }
 
       if (Array.isArray(toneDna.screenshot_urls) && toneDna.screenshot_urls.length > 0) {
-        this.logger.log(`Analyzing ${toneDna.screenshot_urls.length} screenshots for Tone DNA...`);
-        const screenshotTasks = toneDna.screenshot_urls.map(async (imgUrl, idx) => {
-          const analysis = await this.mediaVision.analyzeScreenshotTone(imgUrl, signal);
-          return `[Screenshot Analysis ${idx + 1}]:\n${analysis}`;
-        });
-        const screenshotResults = await Promise.allSettled(screenshotTasks);
-        this.logSettled(screenshotResults, 'screenshot');
-        screenshotResults.forEach((r) => r.status === 'fulfilled' && segments.push(r.value));
+        this.logger.warn(
+          `Ignoring ${toneDna.screenshot_urls.length} Tone DNA screenshot URL(s): URL ingestion is coming soon — use Google Drive files instead.`,
+        );
       }
 
       if (Array.isArray(toneDna.drive_file_ids) && toneDna.drive_file_ids.length > 0 && userId) {
@@ -142,18 +123,9 @@ export class ContentIngestionService {
     const descriptions: string[] = [];
 
     if (mediaUrls.length > 0) {
-      this.logger.log(`Analyzing ${mediaUrls.length} attached media URLs for post generation...`);
-      const tasks = mediaUrls.map(async (url, idx) => {
-        const visualSummary = await this.mediaVision.analyzeMediaAsset(url, signal);
-        return `[Attached Media ${idx + 1}]: ${visualSummary}`;
-      });
-      const results = await Promise.allSettled(tasks);
-      this.logSettled(results, 'attached media URL');
-      for (const res of results) {
-        if (res.status === 'fulfilled') {
-          descriptions.push(res.value);
-        }
-      }
+      this.logger.warn(
+        `Ignoring ${mediaUrls.length} attached media URL(s): URL ingestion is coming soon — attach media from Google Drive instead.`,
+      );
     }
 
     if (driveFileIds.length > 0 && userId) {
@@ -241,9 +213,5 @@ export class ContentIngestionService {
 
   private isUrl(text: string): boolean {
     return /^https?:\/\//i.test(text.trim());
-  }
-
-  private isImageUrl(url: string): boolean {
-    return /\.(jpeg|jpg|gif|png|webp|bmp|svg)(\?.*)?$/i.test(url.trim());
   }
 }

@@ -121,13 +121,14 @@ apps/api/src/social/
 - **`OAUTH_STATE_TTL_SECONDS`**: `600` seconds (10 minutes). User ko external login screen par consent approve karne ke liye ample time deta hai.
 - **`OAUTH_SCOPES`**: Platform-specific comprehensive scopes for post reading, publishing, deleting, and Google Drive media selection:
   - **YouTube & Google Drive (Google OAuth 2.0):**
-    - `youtube`, `youtube.force-ssl`: Full video & channel management (read, write, update, delete videos).
-    - `youtube.upload`, `youtube.readonly`: Direct video uploading and channel metrics.
-    - `drive.readonly`, `drive.file`: Read, fetch, select, and stream media files from user's Google Drive for automated post attachments (authorized via `/api/social/youtube`).
+    - `youtube.force-ssl`: Full video & channel management (read, write/upload videos).
+    - `yt-analytics.readonly`: YouTube Analytics API (watch time, subscriber gained/lost) for the Dashboard Platform Report.
+    - `drive.readonly`: Read, fetch, select, and stream media files from the user's Google Drive for automated post attachments (authorized via `/api/social/youtube`).
     - `userinfo.profile`, `userinfo.email`: Channel identity & email.
-  - **LinkedIn:** `openid`, `profile`, `email`, `w_member_social` (Create, edit, and delete member posts), `r_member_social` (Read member posts and analytics).
+  - **LinkedIn:** `openid`, `profile`, `email`, `w_member_social` (Create and publish member posts). `r_member_social` is partner-only and is NOT requested. `r_1st_connections_size` (connections count) is also NOT requested by default — LinkedIn rejects the entire authorization flow if a scope is not authorized in the Developer Portal. Enable it in the portal first, then opt in via env `LINKEDIN_EXTRA_SCOPES=r_1st_connections_size` and reconnect.
   - **X (Twitter):** `tweet.read`, `tweet.write` (Create and delete tweets), `users.read`, `media.write` (Upload media/images/videos for tweets), `offline.access` (Persistent background refresh tokens).
-  - **Instagram:** `instagram_business_basic` (User profile & media metadata), `instagram_business_content_publish` (Create & publish photos, reels, carousels), `instagram_business_manage_comments` (Read & delete comments).
+  - **Instagram:** `instagram_business_basic` (User profile & media metadata), `instagram_business_manage_insights` (reach/views/profile visits for the Platform Report), `instagram_business_content_publish` (Create & publish photos, reels, carousels), `instagram_business_manage_comments` (Read & delete comments).
+- **`normalizeOAuthCallbackUrl()`**: Callback env values are sanitized (surrounding quotes, trailing ` # comment`, trailing slash stripped) before being handed to Passport — pasted production values otherwise mismatch the registered redirect URI and OAuth fails. Strategies also log the resolved callback URL at startup. Production loads `.env.production` when `NODE_ENV=production` (see `app.module.ts` envFilePath), and the exact production callback URIs must be registered in Google Cloud Console / LinkedIn Developer Portal (e.g. `https://api.aayeshol.nickdev.space/api/social/youtube/callback`).
 
 ### 2. `crypto.util.ts` (AES-256-GCM Symmetric Encryption)
 
@@ -166,14 +167,15 @@ Database schema me clearly defined hai:
 - **Package:** `passport-google-oauth20`
 - **Why Google OAuth 2.0:** YouTube Google ecosystem ka part hai. Google Cloud Console me YouTube Data API v3 enable hoti hai.
 - **Offline Refresh Token:** Google sirf tab refresh token deta hai jab:
-  1. `accessType: 'offline'` set ho.
-  2. `prompt: 'consent'` explicitly pass kiya gaya ho.
+  1. `access_type=offline` authorization request me ho.
+  2. `prompt=consent` explicitly pass kiya gaya ho.
+     Implementation note: passport-google-oauth20 ke typed constructor options me ye fields nahi hain, isliye strategy `authorizationParams()` override karke teeno params hamesha bhejta hai — `access_type=offline`, `prompt=consent`, aur `include_granted_scopes=true` (reconnect par purane scopes retain + naye scopes grant). Bina iske reconnect purana scope subset (e.g. missing `yt-analytics.readonly`) reuse kar leta tha aur refresh token skip ho sakta tha.
 - Strategy Google profile se `id`, `displayName`, `emails`, aur `photos` extract karke `SocialAuthProfile` banati hai.
 
 #### B. LinkedIn Strategy (`linkedin.strategy.ts`)
 
 - **Package:** `passport-linkedin-oauth2`
-- **Modern LinkedIn Permissions:** LinkedIn v2 API OpenID Connect standard follow karta hai. Scopes `openid profile email` user identity provide karte hain aur `w_member_social` UGC/Post creation permission deta hai.
+- **Modern LinkedIn Permissions:** LinkedIn v2 API OpenID Connect standard follow karta hai. Scopes `openid profile email` user identity provide karte hain aur `w_member_social` UGC/Post creation permission deta hai. Connections-count scope (`r_1st_connections_size`) default me nahi mangte — portal me enable kiye bina request karne par LinkedIn poora authorization reject kar deta hai ("Scope is not authorized for your application"). Opt-in sirf `LINKEDIN_EXTRA_SCOPES` env se hota hai (upar dekho).
 - Access token lifespan typically 60 days hota hai.
 
 #### C. X / Twitter Strategy (`x.strategy.ts`) - **Important Compatibility Decision**
@@ -237,7 +239,8 @@ Core business logic manage karta hai:
   7. **Resend Confirmation Email:** Database commit hone ke turant baad user ko confirmation email bhejta hai. Agar email delivery me koi network glitch ho, to social account connection break nahi hota (try/catch with safe logging).
 - **`getConnectedAccounts`**: User ke sabhi linked accounts fetch karta hai (tokens omit karke).
 - **`disconnectAccount`**: User verification ke saath account delete karta hai (cascade deletes `SocialToken`).
-- **`getDecryptedTokens`**: Future background publishing workers ke liye safe decryption helper.
+- **`getDecryptedTokens`**: Future background publishing workers ke liye safe decryption helper. **Inline refresh:** YouTube/X ke liye agar stored access token expired hai ya 5 minute me expire hone wala hai (YouTube tokens sirf 1h live karte hain) aur refresh token available hai, to yahi helper provider token endpoint se naya access token mint karke persist karta hai aur wahi return karta hai — isse dashboard/publishers kabhi expired token se 401 nahi khate. Refresh fail ho to stored token fallback (caller scopeNotice/reconnect hint dikhata hai).
+- **`SocialTokenRefreshService` (background sweep)**: Har 6h sweep + boot ke 30s baad. Auto-refresh sirf **YouTube** ke liye enabled hai (X Coming Soon hai isliye skip). LinkedIn/Instagram auto-refresh support nahi karte — unke liye expiry se pehle deduped warning email (Resend) jata hai taaki user time par reconnect kar sake.
 
 ### 7. `social.controller.ts`
 
@@ -349,6 +352,13 @@ erDiagram
         datetime publishAt
         string accountId FK
         string userId FK
+        int likesCount "synced metrics (AnalyticsSync)"
+        int commentsCount
+        int sharesCount
+        int viewCount
+        int savesCount "IG saves (per-media insights)"
+        string mediaType "IMAGE|VIDEO|REEL|CAROUSEL_ALBUM|STORY|SHORT|VIDEO_POST|POST"
+        datetime analyticsSyncedAt
     }
 ```
 
