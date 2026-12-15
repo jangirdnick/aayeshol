@@ -1,4 +1,9 @@
-import type { ApiResponse, DashboardSummaryResponse } from '@aayeshol/types';
+import type {
+  ApiResponse,
+  DashboardPlatformReportResponse,
+  DashboardSummaryResponse,
+  PlatformReportQuery,
+} from '@aayeshol/types';
 import { http } from '@/lib/http';
 import { ApiClientError } from '@/lib/http/axios-client';
 
@@ -17,6 +22,27 @@ export const dashboardApi = {
         ...(timezone ? { timezone } : {}),
       },
     });
+    return unwrap(res);
+  },
+
+  async getPlatformReport(
+    query: PlatformReportQuery = {},
+  ): Promise<DashboardPlatformReportResponse> {
+    const res = await http.get<DashboardPlatformReportResponse>('/dashboard/platform-report', {
+      params: {
+        ...(query.range ? { range: query.range } : {}),
+        ...(query.startDate ? { startDate: query.startDate } : {}),
+        ...(query.endDate ? { endDate: query.endDate } : {}),
+        ...(query.platform ? { platform: query.platform } : {}),
+        ...(query.timezone ? { timezone: query.timezone } : {}),
+        ...(query.refresh ? { refresh: 'true' } : {}),
+      },
+    });
+    return unwrap(res);
+  },
+
+  async syncAnalytics(): Promise<{ synced: number; failed: number }> {
+    const res = await http.post<{ synced: number; failed: number }>('/posts/analytics/sync');
     return unwrap(res);
   },
 };

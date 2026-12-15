@@ -32,8 +32,8 @@ User Request (POST /ai-content/generate)
 ### Priority 1: `priority-1/aux.agent.ts` (`AuxContextAgent`)
 
 - **Role**: Pre-generation context strategist. Extracts a unified `master_title`, structured `tone_dna` (`archetype`, `voice_rules`, `platform_specific_notes`), and `core_angles`.
-- **Ingestion**: Uses `ContentIngestionService` to scrape reference URLs (`UrlScraperService`) and analyze tone screenshots via vision (`MediaVisionService`).
-- **Models**: Groq LPU (`GROQ_MODEL`) → OpenRouter Tier 2 (`OPENAI_FIRST_AI_MODEL`) → OpenRouter Tier 3 (`OPENAI_SECOUND_AI_MODEL`).
+- **Ingestion**: `ContentIngestionService` analyzes Google Drive assets (TTL temp files) + sample text. URL-based ingestion (reference/screenshot/attached URLs) is **Coming Soon** — URL inputs are ignored with a warning. Vision models only describe media; P1/P2 write the copy.
+- **Models**: OpenRouter FIRST (`OPENAI_FIRST_AI_MODEL`, vision) → OpenRouter SECOND (`OPENAI_SECOUND_AI_MODEL`, text) → Google Gemini (`GOOGLE_AI_MODEL`). Groq removed. Rate-limit/transient failures rotate API keys (`OPENAI_API_KEY_1/2/3` pool) before escalating; refusal outputs escalate immediately (`utils/refusal.util.ts`).
 - **CLS Output**: `setPriority1Output()` (passed to Priority 2).
 
 ### Priority 2: `priority-2/` (Parallel Platform Specialists)
@@ -44,7 +44,7 @@ All 4 agents are standalone, self-contained NestJS injectables running in parall
 - `linkedin.agent.ts` (`LinkedinAgent`) — B2B technical posts with hooks and trade-offs.
 - `instagram.agent.ts` (`InstagramAgent`) — Visual-hook captions (hook within 125 chars) + hashtags.
 - `youtube.agent.ts` (`YoutubeAgent`) — 3 high-CTR title options, hook, takeaways, chapter timestamps.
-- **Models**: Google Gemini (`GOOGLE_AI_MODEL`) → OpenRouter (`OPENAI_FIRST_AI_MODEL`).
+- **Models**: Google Gemini (`GOOGLE_AI_MODEL`, key-rotated) → OpenRouter SECOND (text) → OpenRouter FIRST. Refusals escalate tiers without same-tier retry and are never saved as posts.
 - **CLS Input**: Reads `getPriority1Output()`, `getContext()?.input`, and `getHeldData<string[]>('media_analyses')`.
 - **CLS Output**:
   - **Pass**: `setPriority2Post(platform, post)` → consumed by Priority 3 and returned in `AiGenerationResponse.data`.

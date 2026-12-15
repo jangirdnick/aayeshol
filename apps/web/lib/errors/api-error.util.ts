@@ -155,6 +155,9 @@ export function parseApiError(err: unknown, defaultSource = 'api'): FormattedApi
   const embeddedStatusMatch = rawMessage.match(/\((\d{3})\)/);
   if (embeddedStatusMatch) {
     statusCode = Number(embeddedStatusMatch[1]);
+  } else if (/Instagram media container|Instagram requires|media processing/i.test(rawMessage)) {
+    statusCode = 400;
+    errorCode = 'MEDIA_PROCESSING_ERROR';
   }
 
   // Extract embedded JSON payload from platform APIs (Instagram, LinkedIn, X, YouTube)

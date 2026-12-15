@@ -7,7 +7,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import type { Request } from 'express';
 import { Platform } from '../../generated/prisma/client.js';
-import { OAUTH_SCOPES } from '../constants/social.constants.js';
+import { OAUTH_SCOPES, normalizeOAuthCallbackUrl } from '../constants/social.constants.js';
 import type { SocialAuthProfile } from '../types/social.types.js';
 
 interface LinkedInUserInfoResponse {
@@ -36,10 +36,15 @@ export class LinkedinStrategy extends PassportStrategy(LinkedInOAuth2Strategy, '
     super({
       clientID: configService.getOrThrow<string>('LINKEDIN_CLIENT_ID'),
       clientSecret: configService.getOrThrow<string>('LINKEDIN_CLIENT_SECRET'),
-      callbackURL: configService.getOrThrow<string>('LINKEDIN_REDIRECT_URI'),
+      callbackURL: normalizeOAuthCallbackUrl(
+        configService.getOrThrow<string>('LINKEDIN_REDIRECT_URI'),
+      ),
       scope: [...OAUTH_SCOPES.LINKEDIN],
       passReqToCallback: true,
     });
+    this.logger.log(
+      `OAuth callback URL configured: ${normalizeOAuthCallbackUrl(configService.getOrThrow<string>('LINKEDIN_REDIRECT_URI'))}`,
+    );
   }
 
   /**

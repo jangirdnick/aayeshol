@@ -35,6 +35,7 @@ import type { SupportedPlatformId } from '@/modular/integrations/types';
 import { cn } from '@/lib/utils';
 import { useDashboardSummaryQuery } from '../hooks/use-dashboard-summary';
 import { PublishingHeatmapCard } from './PublishingHeatmapCard';
+import { PlatformReportSection } from './PlatformReportSection';
 
 type RangeOption = 7 | 14 | 30;
 type SeriesKey = 'published' | 'scheduled' | 'publishing' | 'draft' | 'failed';
@@ -561,7 +562,7 @@ export function DashboardOverviewView() {
                         <div className="flex items-center gap-2 min-w-0">
                           <PlatformBrandIcon
                             platform={meta.brand}
-                            className="size-5 rounded-md shrink-0"
+                            className="size-5 rounded-sm shrink-0 px-0.5 py-0"
                           />
                           <span className="font-medium text-foreground">{meta.label}</span>
                           {meta.soon ? (
@@ -607,6 +608,9 @@ export function DashboardOverviewView() {
           peakWindow={summary?.peakWindow ?? { dayLabel: null, hour: null, count: 0 }}
           isLoading={isLoading}
         />
+
+        {/* Row 2.5: T8 Cross-Platform Performance & Top 10 Report */}
+        <PlatformReportSection timezone={timezone} />
 
         {/* Row 3: Recent Activity Table */}
         <div className="grid grid-cols-1 gap-4">

@@ -41,11 +41,13 @@ export class PostsController {
   async publishPosts(@CurrentUser() user: AuthenticatedUser, @Body() dto: PublishPostsDto) {
     const result = await this.postsService.publishOrSchedule(user.userId, dto);
     const msg =
-      result.scheduledCount > 0 && result.liveCount === 0
-        ? `Scheduled ${result.scheduledCount} post(s) successfully`
-        : result.liveCount > 0 && result.scheduledCount === 0
-          ? `Published ${result.liveCount} post(s) live successfully`
-          : `Processed ${result.liveCount} live and ${result.scheduledCount} scheduled post(s)`;
+      result.liveCount === 0 && result.scheduledCount === 0 && result.failedCount > 0
+        ? `Failed to publish ${result.failedCount} post(s)`
+        : result.scheduledCount > 0 && result.liveCount === 0
+          ? `Scheduled ${result.scheduledCount} post(s) successfully`
+          : result.liveCount > 0 && result.scheduledCount === 0
+            ? `Published ${result.liveCount} post(s) live successfully`
+            : `Processed ${result.liveCount} live and ${result.scheduledCount} scheduled post(s)`;
     return successResponse(msg, result);
   }
 

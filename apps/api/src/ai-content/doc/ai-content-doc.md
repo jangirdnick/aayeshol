@@ -11,7 +11,7 @@
   - **Priority 2 (Platform Agents)**: `XAgent`, `LinkedinAgent`, `InstagramAgent`, aur `YoutubeAgent` parallel (`Promise.allSettled`) mein run hote hain.
   - **Priority 3 (`SchedulerAgent`)**: Zero-token deterministic TypeScript engine jo 24/7 weekday/weekend peak windows, safety buffer, cross-platform staggering, aur thread gaps calculate karta hai.
 - **Request-Scoped CLS RAM (`nestjs-cls`)**: Har HTTP request ko ek isolated `AsyncLocalStorage` context milta hai. Intermediate data (e.g., `tone_dna`, `media_analyses`, `telemetry_*`) RAM mein hold rehta hai aur public API response ko pollute nahi karta.
-- **Resilient Multi-Provider Cascade**: Groq LPU, Google Gemini, aur OpenRouter models automatic fallback chain ke saath configured hain.
+- **Resilient Multi-Provider Cascade**: OpenRouter + Google Gemini models automatic fallback chain ke saath configured hain (Groq removed). Har provider ke paas 3-key pool (`OPENAI_API_KEY_1/2/3`, `GOOGLE_GENERATIVE_AI_API_KEY_1/2/3`) hai — rate-limit/transient error par pehle key rotate hoti hai, saari keys exhaust hon tabhi agla model. Refusal outputs detect hokar tier-escalate hote hain, kabhi post nahi bante.
 
 ---
 
@@ -26,7 +26,7 @@ flowchart TD
     Svc -->|"2. media_urls? -> analyzeAttachedMedia()"| Ing["ContentIngestionService"]
     Ing -->|"OpenRouter Vision / Gemini"| CLS
 
-    Svc -->|"3. Priority 1"| P1["AuxContextAgent\n(Groq LPU -> OpenRouter)"]
+    Svc -->|"3. Priority 1"| P1["AuxContextAgent\n(OpenRouter FIRST -> SECOND -> Gemini)"]
     P1 <-->|"ingestToneDna(URLs / Screenshots)"| Ing
     P1 -->|"setPriority1Output(master_title, tone_dna, core_angles)"| CLS
 
@@ -57,7 +57,7 @@ apps/api/src/ai-content/
 ├── agents/
 │   ├── README.md                        # Multi-agent architecture & CLS contract summary
 │   ├── priority-1/
-│   │   ├── aux.agent.ts                 # AuxContextAgent (Groq LPU + OpenRouter 2-tier fallback)
+│   │   ├── aux.agent.ts                 # AuxContextAgent (OpenRouter FIRST -> SECOND -> Gemini, key-rotated)
 │   │   └── aux.types.ts                 # AuxAgentInput, AuxOutputSchema, AuxOutput, ModelTier
 │   ├── priority-2/
 │   │   ├── x.agent.ts                   # X/Twitter thread generator (1-5 tweets)
@@ -77,8 +77,8 @@ apps/api/src/ai-content/
 │   └── generate-content.dto.ts          # AiGenerationPayloadDto (class-validator)
 ├── ingestion/
 │   ├── content-ingestion.service.ts     # Unified facade for Tone DNA & media analysis
-│   ├── media-vision.service.ts          # Vision analysis (OpenRouter primary -> Gemini fallback)
-│   └── url-scraper.service.ts           # Web article/post scraper (6s timeout, HTML strip)
+│   ├── media-vision.service.ts          # Vision analysis (key-pooled: OpenRouter image, Gemini video/doc first)
+│   └── url-scraper.service.ts           # Web article/post scraper (6s timeout, og-meta first, HTML strip)
 ├── prompts/
 │   ├── system.prompt.ts                 # Universal persona + Tone DNA/Master Title injection
 │   ├── x.prompt.ts                      # Twitter prompt builder
@@ -111,14 +111,21 @@ apps/api/src/ai-content/
 
 ## 5. Model Tiering & Fallback Strategy
 
-| Stage                              | Primary Model                                                               | Fallback Tier(s)                                                                                                | Notes                                                                                                                         |
-| :--------------------------------- | :-------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------- |
-| **Priority 1 (`AuxContextAgent`)** | Groq: `GROQ_MODEL` (`qwen/qwen3.8-27b`)                                     | 1. OpenRouter `OPENAI_FIRST_AI_MODEL` (`google/gemma-4-31b-it:free`)<br>2. OpenRouter `OPENAI_SECOUND_AI_MODEL` | Sequential cascade with credential redaction (`sanitizeErrorMessage`) and prompt injection tags (`<untrusted_user_content>`). |
-| **Priority 2 (Platform Agents)**   | Google AI: `GOOGLE_AI_MODEL` (`gemini-3.5-flash-lite`)                      | OpenRouter `OPENAI_FIRST_AI_MODEL`                                                                              | Runs in parallel via `Promise.allSettled`; one platform failing does not fail the entire request unless all fail.             |
-| **Vision (`MediaVisionService`)**  | OpenRouter: `OPENAI_SECOUND_AI_MODEL` (`nvidia/nemotron-3.5-super-vl:free`) | Google AI: `GOOGLE_AI_MODEL`                                                                                    | Used for both Tone DNA screenshots (P1) and attached `media_urls` (P2).                                                       |
-| **Priority 3 (`SchedulerAgent`)**  | Pure TypeScript (No LLM)                                                    | N/A                                                                                                             | 0 tokens, 0 network latency.                                                                                                  |
+| Stage                              | Primary Model                                                           | Fallback Tier(s)                                                                                     | Notes                                                                                                                                                                                                                                                                                                  |
+| :--------------------------------- | :---------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Priority 1 (`AuxContextAgent`)** | OpenRouter `OPENAI_FIRST_AI_MODEL` (vision model)                       | 1. OpenRouter `OPENAI_SECOUND_AI_MODEL` (text model)<br>2. Google `GOOGLE_AI_MODEL` (final fallback) | Sequential cascade with credential redaction (`sanitizeErrorMessage`) and prompt injection tags (`<untrusted_user_content>`, `<untrusted_tone_references>`). Rate-limit/transient errors rotate API keys within the tier first (`utils/model-providers.util.ts` pools, cooldown = Retry-After or 60s). |
+| **Priority 2 (Platform Agents)**   | Google AI: `GOOGLE_AI_MODEL` (`gemini-3.5-flash-lite`)                  | 1. OpenRouter `OPENAI_SECOUND_AI_MODEL` (text)<br>2. OpenRouter `OPENAI_FIRST_AI_MODEL`              | Runs in parallel via `Promise.allSettled`; one platform failing does not fail the entire request unless all fail. Same key-rotation behaviour as P1 (`generation-cascade.ts`).                                                                                                                         |
+| **Vision (`MediaVisionService`)**  | OpenRouter `OPENAI_FIRST_AI_MODEL` → `OPENAI_SECOUND_AI_MODEL` (images) | Google AI: `GOOGLE_AI_MODEL` (first choice for video files + PDF/docs; fallback for images)          | Used for Tone DNA screenshots/references (P1) and attached `media_urls` (P2). Image URLs are downloaded byte-first (12MB cap, UA) before provider URL fetch. Vision models only _describe_ media — post copy is written by P1/P2 text models from those summaries.                                     |
+| **Priority 3 (`SchedulerAgent`)**  | Pure TypeScript (No LLM)                                                | N/A                                                                                                  | 0 tokens, 0 network latency.                                                                                                                                                                                                                                                                           |
 
 ---
+
+## 5b. Resilience Notes (rate limits, refusals, structured fallback)
+
+- **Key pools** (`utils/model-providers.util.ts`): `OPENAI_API_KEY_1..5` (+ legacy `OPENAI_API_KEY`) and `GOOGLE_GENERATIVE_AI_API_KEY_1..5` (+ legacy) form shared process-wide pools. On HTTP 429 (or transient 5xx/timeout) the current key is cooled down (Retry-After header or 60s) and the same model retries with the next key; only when every key is cooling does the cascade escalate to the next model. Attempt logs show the active key (`[key 2/3]`).
+- **Refusal firewall** (`utils/refusal.util.ts`): outputs matching refusal patterns (e.g. `ERROR 451: I CANNOT FULFILL…`) or repeated-line loops are rejected — no same-tier retry, immediate tier escalation, and on the last tier the platform fails explicitly instead of saving the refusal as a post.
+- **Structured text fallback** (`utils/structured-fallback.util.ts`): if `generateObject` yields `NoObjectGeneratedError` (common on free OpenRouter models that don't emit tool calls), the same model is retried in raw-JSON text mode; extraction handles fences/think tags, balanced braces, wrong-key JSON remapping, and plain-text posts for single-field schemas, then schema-validates locally. All `generateObject`/`generateText` calls set `maxRetries: 0` so the SDK never burns the same dead key internally — key rotation is owned by the pools above (429 + transient errors like Google `high demand` overloads rotate keys; attempt logs show `[key N/M]`).
+- **URL ingestion Coming Soon (removed 2026-12-15):** Tone DNA reference/screenshot URLs and attached media URLs are ignored with a warning; Google Drive files + sample_text are the active paths. (Previous scraper/social-page enrichment was removed — Drive full-file analysis is more accurate than page scraping.)
 
 ## 6. Priority 3: 24/7 Scheduling Rules Summary
 

@@ -309,6 +309,8 @@ export class DriveService {
     if (contentLength) {
       res.setHeader('Content-Length', contentLength);
     }
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Content-Disposition', 'inline');
     res.setHeader('Cache-Control', 'private, no-store');
 
     if (mediaRes.body) {

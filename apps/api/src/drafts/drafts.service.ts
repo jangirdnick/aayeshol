@@ -9,7 +9,7 @@ import type {
 } from '@aayeshol/types';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { Platform, PostStatus } from '../generated/prisma/enums.js';
-import type { SocialPost } from '../generated/prisma/client.js';
+import type { SocialPost, Prisma } from '../generated/prisma/client.js';
 import {
   AI_PLATFORM_TO_PRISMA,
   PRISMA_TO_AI_PLATFORM,
@@ -143,6 +143,12 @@ export class DraftsService {
       first.updatedAt,
     );
 
+    const storedContext =
+      aiStudioContext ??
+      ((first as { aiStudioContext?: unknown }).aiStudioContext as
+        AiStudioContext | null | undefined) ??
+      undefined;
+
     return {
       id: groupId,
       title: first.title ?? null,
@@ -150,7 +156,7 @@ export class DraftsService {
       posts,
       createdAt: first.createdAt.toISOString(),
       updatedAt: latestUpdated.toISOString(),
-      ai_studio_context: aiStudioContext,
+      ai_studio_context: storedContext ?? undefined,
     };
   }
 
@@ -183,6 +189,9 @@ export class DraftsService {
               publishAt: this.parsePublishAt(item.scheduledAt),
               threadGroupId,
               threadOrder: idx,
+              ...(dto.ai_studio_context
+                ? { aiStudioContext: dto.ai_studio_context as unknown as Prisma.InputJsonObject }
+                : {}),
             },
           });
           rows.push(created);
@@ -291,6 +300,12 @@ export class DraftsService {
               publishAt: this.parsePublishAt(item.scheduledAt),
               threadGroupId,
               threadOrder: idx,
+              ...((dto.ai_studio_context ?? existingDto.ai_studio_context)
+                ? {
+                    aiStudioContext: (dto.ai_studio_context ??
+                      existingDto.ai_studio_context) as unknown as Prisma.InputJsonObject,
+                  }
+                : {}),
             },
           });
           rows.push(created);

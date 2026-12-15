@@ -9,6 +9,7 @@ export {
   SidebarProfileMenu,
   DashboardPageHeader,
   DashboardOverviewView,
+  PlatformReportSection,
 } from './components';
 
 // Hooks

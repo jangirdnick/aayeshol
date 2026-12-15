@@ -393,6 +393,7 @@ export class SocialService {
   }> {
     const tokenRecord = await this.prisma.socialToken.findUnique({
       where: { socialAccountId: accountId },
+      include: { socialAccount: { select: { provider: true } } },
     });
 
     if (!tokenRecord) {
@@ -404,11 +405,113 @@ export class SocialService {
       ? decryptToken(tokenRecord.refreshToken, this.encryptionKey)
       : null;
 
+    // YouTube (and X) access tokens expire quickly (YouTube: 1h). The
+    // background sweep only runs every 6h, so on-demand callers (dashboard
+    // live fetch, publishers, analytics sync) would otherwise hit the
+    // platform with an expired token and silently get HTTP 401. Refresh
+    // inline when the stored token is expired / expiring within 5 minutes
+    // (or its expiry was never recorded) and a refresh token exists.
+    const provider = tokenRecord.socialAccount?.provider;
+    const refreshable =
+      (provider === Platform.YOUTUBE || provider === Platform.X_TWITTER) && refreshToken;
+    const expiringSoon =
+      !tokenRecord.tokenExpiry || tokenRecord.tokenExpiry.getTime() <= Date.now() + 5 * 60_000;
+    if (refreshable && expiringSoon) {
+      try {
+        const refreshed = await this.refreshAccessToken(provider, refreshToken);
+        if (refreshed) {
+          await this.updateRefreshedAccessToken(
+            accountId,
+            refreshed.accessToken,
+            refreshed.expiresInSeconds,
+            refreshed.refreshToken,
+          );
+          return {
+            accessToken: refreshed.accessToken,
+            refreshToken: refreshed.refreshToken ?? refreshToken,
+            tokenExpiry: new Date(Date.now() + refreshed.expiresInSeconds * 1000),
+          };
+        }
+        this.logger.warn(
+          `Inline token refresh returned no token for ${provider} account ${accountId}; using stored token`,
+        );
+      } catch (err: unknown) {
+        this.logger.warn(
+          `Inline token refresh failed for ${provider} account ${accountId}: ${err instanceof Error ? err.message : String(err)}`,
+        );
+      }
+    }
+
     return {
       accessToken,
       refreshToken,
       tokenExpiry: tokenRecord.tokenExpiry,
     };
+  }
+
+  /**
+   * Mints a new access token from a refresh token for providers that support
+   * silent renewal (YouTube, X). Returns null on any provider/config failure
+   * so callers can fall back to the stored token and surface a reconnect hint.
+   */
+  private async refreshAccessToken(
+    provider: Platform,
+    refreshToken: string,
+  ): Promise<{ accessToken: string; expiresInSeconds: number; refreshToken?: string } | null> {
+    if (provider === Platform.YOUTUBE) {
+      const clientId = this.configService.get<string>('YOUTUBE_CLIENT_ID');
+      const clientSecret = this.configService.get<string>('YOUTUBE_CLIENT_SECRET');
+      if (!clientId || !clientSecret) return null;
+      const res = await fetch('https://oauth2.googleapis.com/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({
+          client_id: clientId,
+          client_secret: clientSecret,
+          refresh_token: refreshToken,
+          grant_type: 'refresh_token',
+        }).toString(),
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!res.ok) return null;
+      const data = (await res.json()) as { access_token?: string; expires_in?: number };
+      return data.access_token
+        ? { accessToken: data.access_token, expiresInSeconds: data.expires_in ?? 3600 }
+        : null;
+    }
+    if (provider === Platform.X_TWITTER) {
+      const clientId = this.configService.get<string>('TWITTER_CLIENT_ID');
+      const clientSecret = this.configService.get<string>('TWITTER_CLIENT_SECRET');
+      if (!clientId || !clientSecret) return null;
+      const basicAuth = Buffer.from(`${clientId}:${clientSecret}`).toString('base64');
+      const res = await fetch('https://api.twitter.com/2/oauth2/token', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/x-www-form-urlencoded',
+          Authorization: `Basic ${basicAuth}`,
+        },
+        body: new URLSearchParams({
+          grant_type: 'refresh_token',
+          refresh_token: refreshToken,
+          client_id: clientId,
+        }).toString(),
+        signal: AbortSignal.timeout(10_000),
+      });
+      if (!res.ok) return null;
+      const data = (await res.json()) as {
+        access_token?: string;
+        expires_in?: number;
+        refresh_token?: string;
+      };
+      return data.access_token
+        ? {
+            accessToken: data.access_token,
+            expiresInSeconds: data.expires_in ?? 7200,
+            refreshToken: data.refresh_token,
+          }
+        : null;
+    }
+    return null;
   }
 
   /**

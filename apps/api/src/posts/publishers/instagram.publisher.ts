@@ -9,6 +9,7 @@ import type {
   PublishExecutionOutput,
   SocialPlatformPublisher,
 } from './publisher.interface.js';
+import { isSocialPageUrl } from '../utils/url-media.util.js';
 
 interface SignedProxyPayload {
   uid: string;
@@ -71,6 +72,7 @@ export class InstagramPublisherService implements SocialPlatformPublisher {
 
   async streamSignedDriveMedia(token: string, res: Response): Promise<void> {
     const { userId, fileId } = this.verifyProxyToken(token);
+    this.logger.log(`[Instagram Media Proxy] Streaming Drive file ${fileId} to Meta crawler`);
     await this.driveService.streamFileContent(userId, fileId, res);
   }
 
@@ -93,8 +95,16 @@ export class InstagramPublisherService implements SocialPlatformPublisher {
           return;
         }
         if (body.status_code === 'ERROR' || body.status_code === 'EXPIRED') {
+          const publicBase = this.resolvePublicBaseUrl();
+          const isNgrokFree = /ngrok-free\.(dev|app)|ngrok\.io/i.test(publicBase);
+          const detail =
+            body.status && body.status !== body.status_code
+              ? body.status
+              : isNgrokFree
+                ? 'Meta could not download the media from your free ngrok tunnel (ngrok browser-warning page blocks crawlers) or the video format is unsupported. Use Cloudflare Tunnel (cloudflared) / production HTTPS URL, and ensure Reels videos are H.264 MP4/MOV with AAC audio.'
+                : 'Meta could not fetch or transcode the media. Ensure your API_PUBLIC_URL is directly reachable without interstitials and the video is H.264 MP4/MOV (AAC audio, 3s-15m).';
           throw new BadRequestException(
-            `Instagram media container processing failed (${body.status_code}): ${body.status || 'Unknown processing error.'}`,
+            `Instagram media container processing failed (${body.status_code}): ${detail}`,
           );
         }
       }
@@ -222,8 +232,24 @@ export class InstagramPublisherService implements SocialPlatformPublisher {
   }
 
   async publish(input: PublishExecutionInput): Promise<PublishExecutionOutput> {
-    const urlMedia = input.mediaUrls.map((u) => u.trim()).filter((u) => /^https?:\/\//i.test(u));
+    const allUrlMedia = input.mediaUrls.map((u) => u.trim()).filter((u) => /^https?:\/\//i.test(u));
     const driveFileIds = input.driveFileIds.filter((id) => Boolean(id?.trim()));
+
+    // Social post *page* links (watch/reel/post pages) are not media files —
+    // Graph API would reject them cryptically. Fail fast with a clear fix,
+    // or skip them when real media is also attached.
+    const pageUrls = allUrlMedia.filter((u) => isSocialPageUrl(u));
+    const urlMedia = allUrlMedia.filter((u) => !isSocialPageUrl(u));
+    if (pageUrls.length > 0) {
+      if (urlMedia.length === 0 && driveFileIds.length === 0) {
+        throw new BadRequestException(
+          'Instagram mediaUrl points to a social post page, not a direct media file. Attach the image/video file itself (or a Google Drive upload) instead of the post link.',
+        );
+      }
+      this.logger.warn(
+        `Skipping ${pageUrls.length} social page URL(s) as Instagram media (not direct files).`,
+      );
+    }
 
     if (urlMedia.length === 0 && driveFileIds.length === 0) {
       throw new BadRequestException(
