@@ -23,6 +23,8 @@ AGENTS.md
 README.md
 **/README.md
 LICENSE
+doc/
+**/doc/
 docs/
 **/docs/
 
@@ -52,8 +54,11 @@ node_modules/
 # Local & Secrets Environment Files (Never bake secrets into images)
 # ------------------------------------------------------------------------------
 .env
+**/.env
 .env.*
+**/.env.*
 .env*.local
+**/.env*.local
 !.env.example
 
 # ------------------------------------------------------------------------------
@@ -67,7 +72,10 @@ out/
 .next/
 **/.next/
 *.tsbuildinfo
+**/*.tsbuildinfo
 next-env.d.ts
+**/src/generated/
+**/generated/
 
 # ------------------------------------------------------------------------------
 # Frontend & Non-API Workspaces (When building the API Docker container)
@@ -88,11 +96,15 @@ vitest.config.*
 jest.config.*
 
 # ------------------------------------------------------------------------------
-# Monorepo Caches & CI Tools
+# Monorepo Caches, Local Scratch & CI Tools
 # ------------------------------------------------------------------------------
 .turbo/
 **/.turbo/
 .husky/
+.vercel/
+git/
+report/
+docker-compose*.yml
 
 # ------------------------------------------------------------------------------
 # Linters, Formatters, & Editor Configs
@@ -116,6 +128,7 @@ yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
 .DS_Store
+**/.DS_Store
 Thumbs.db
 tmp/
 scratch/

@@ -86,6 +86,10 @@ export function LoginForm({
         setResendCooldown(30);
       } else {
         const res = await loginMutation.mutateAsync(result.data);
+        if (res.success && res.data?.bypassedOtp && res.data.accessToken) {
+          router.push(redirectUrl);
+          return;
+        }
         if (res.success && res.data?.challengeId) {
           setChallengeId(res.data.challengeId);
           setStep('otp');

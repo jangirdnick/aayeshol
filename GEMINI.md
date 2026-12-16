@@ -8,13 +8,13 @@ This document serves as the primary repository-wide engineering manual and AI co
 
 **Aayeshol v2** is an advanced, AI-powered, multi-platform social media management and scheduling SaaS. Its mission is to automate and streamline the repetitive workflows involved in daily social media publishing:
 
-- **Authentication**: Advanced 2-step OTP flow (Registration, Login, Password Reset) using short-lived JWT access tokens (8m), HTTP-only cookie-based refresh tokens (7h), UUIDv4 challenge IDs, and Redis-backed session caching with PostgreSQL fallback. Enforces strict regex validation for credentials.
-- **Social & Media Integrations**: Secure linking of external accounts (LinkedIn, X / Twitter, Meta / Instagram, YouTube, and Google Drive) via isolated Passport OAuth 2.0 / PKCE strategies (`apps/api/src/social`).
-- **Media Ingestion**: Google Drive integration acting as a high-capacity media source, streaming large image and video assets directly to background workers without overloading memory.
-- **AI Content Assistant**: Multi-provider AI pipeline (OpenRouter + Google Gemini with API-key rotation and model-tier cascades; Groq removed) generating platform-tailored post captions, hashtags, and titles from prompts, URLs, and Drive/media attachments.
-- **Publishing & Scheduling**: Direct immediate publishing or delayed scheduling via BullMQ and Redis.
-- **Automated Delivery Engine**: Reliable background workers executing scheduled publications, handling retry logic, exponential backoff, rate limits, and failure recovery.
-- **Transactional Notifications**: Real-time email notifications (via Resend) alerting users of publication successes or failures.
+- **Authentication**: 2-step OTP flow (Registration, Login, Password Reset) using short-lived JWT access tokens (8m), HTTP-only cookie refresh tokens (7h) with a 5h Refresh Token Rotation (RTR) grace period, UUIDv4 challenge IDs, Redis-backed session caching with PostgreSQL fallback, active session management/account deletion, and env-gated demo OTP bypass (`DEMO_ACCESS_EMAILS` + `DEMO_ACCESS_PASSWORD` verified against DB).
+- **Social & Media Integrations**: Secure linking of external accounts (LinkedIn, Meta / Instagram, YouTube + Google Drive via unified Google OAuth; **X / Twitter paused as Coming Soon** via `ENABLE_X_INTEGRATION`) using Passport OAuth 2.0 strategies and AES-256-GCM encryption (`apps/api/src/social`), plus 6h proactive token refresh sweeps.
+- **Media Ingestion**: Google Drive integration (`apps/api/src/drive`) acting as a high-capacity media source with ephemeral TTL storage and an HMAC-SHA256 signed media proxy (`/api/posts/media-proxy/:token`) for Meta's Instagram crawler.
+- **AI Content Assistant**: 3-priority multi-provider AI pipeline (`apps/api/src/ai-content`, OpenRouter + Google Gemini with multi-key rotation; Groq removed) supporting multi-platform generation (`/generate`) and single-platform rewriting (`/refine`) with Drive media vision analysis and Tone DNA.
+- **Publishing, Calendar & Scheduling**: Immediate publishing and BullMQ/Redis delayed scheduling with transactional retry deduplication (reusing existing `SocialPost` rows), Instagram single/Carousel/Reel publishing + permalink persistence, post-publish analytics sync, and a timezone-aware content calendar.
+- **Platform Analytics & Demo Mode**: Live Platform Report (`apps/api/src/dashboard`) pulling YouTube Data/Analytics & Instagram Graph metrics (5m Redis cache), plus a zero-DB static report dataset (`demo-platform-report.data.ts`) and idempotent demo seeder (`prisma/seed-demo.ts`) for `DEMO_USER_ID`.
+- **Transactional Notifications**: Real-time email notifications (via Resend) alerting users of OTP codes, connected accounts, expiring non-refreshable tokens, and publication outcomes.
 
 ---
 
@@ -25,20 +25,20 @@ This repository is structured as a TypeScript monorepo orchestrated with **Turbo
 ```text
 aayeshol/
 ├── apps/
-│   ├── api/                  # NestJS 11 Backend API & Background Workers
-│   │   ├── src/              # Application source (auth, social, ai-content, drafts, drive, posts, infrastructure, prisma)
-│   │   ├── prisma/           # Prisma 7 schema and migration files
-│   │   ├── .agents/skills/   # Backend Prisma and database agent skills
+│   ├── api/                  # NestJS 11 Backend API & Background Workers (:3001/api)
+│   │   ├── src/              # Modules (auth, social, ai-content, dashboard, drafts, drive, posts, common, infrastructure, prisma)
+│   │   ├── prisma/           # Prisma 7 schema, migrations & seed-demo.ts
+│   │   ├── .agents/skills/   # Backend Prisma, AI SDK & code review agent skills
 │   │   └── GEMINI.md         # Dedicated Backend Architecture Guide
-│   └── web/                  # Next.js 16 Frontend Application (App Router, React 19)
-│       ├── app/              # App Router routes (account, dashboard, ai-studio, calendar, integrations, legal)
-│       ├── modular/          # Domain-driven feature modules (account, ai-studio, calendar, dashboard, drafts, drive, integrations, legal, posts)
+│   └── web/                  # Next.js 16 Frontend Application (App Router, React 19, :3000)
+│       ├── app/              # App Router routes (account, dashboard/{ai-studio,assets,calendar,integrations,settings}, privacy-policy, terms)
+│       ├── modular/          # Domain modules (account, ai-studio, calendar, dashboard, drafts, drive, integrations, legal, posts, settings)
 │       ├── components/ui/    # shadcn/ui components (Base UI primitives + Quill RichTextEditor)
-│       ├── lib/              # Shared frontend utilities (cn helper, query client)
+│       ├── lib/              # Shared frontend utilities (http/axios-client, errors/api-error.util, query, analytics-handoff, utils)
 │       ├── .agents/skills/   # Frontend agent skills (shadcn, nextjs, tanstack-query, zod, etc.)
 │       └── GEMINI.md         # Dedicated Frontend Architecture Guide
 ├── packages/
-│   └── types/                # @aayeshol/types: Shared contracts (api-response, auth, social, drive, ai-content, draft, publish, calendar)
+│   └── types/                # @aayeshol/types: Shared contracts (api-response, auth, social, drive, ai-content, draft, publish, calendar, dashboard)
 ├── .husky/                   # Git pre-commit hooks (lint-staged)
 ├── .gitignore                # Global monorepo git ignore rules
 ├── package.json              # Root package metadata & turbo scripts
@@ -71,23 +71,23 @@ aayeshol/
 
 ## 3. Technology Stack
 
-| Layer                    | Technologies                                                                |
-| ------------------------ | --------------------------------------------------------------------------- |
-| **Package Manager**      | `pnpm` (v11+)                                                               |
-| **Monorepo Engine**      | `turbo` (Turborepo v2)                                                      |
-| **Runtime Environment**  | Node.js `>= 24`                                                             |
-| **Backend Framework**    | NestJS 11                                                                   |
-| **Database & ORM**       | PostgreSQL + Prisma 7 (`@prisma/adapter-pg`, driver adapters)               |
-| **Caching & Queues**     | Redis (`@nestjs-modules/ioredis` / `ioredis`) + BullMQ                      |
-| **Email Service**        | Resend API (`resend`)                                                       |
-| **AI Assistant**         | Vercel AI SDK (`ai`), OpenRouter + Google Gemini (multi-key pools, no Groq) |
-| **Frontend Framework**   | Next.js 16 (Turbopack, App Router) + React 19                               |
-| **Frontend Styling**     | Tailwind CSS v4 (`@tailwindcss/postcss`, PostCSS 8) + `tw-animate-css`      |
-| **Rich Text Editor**     | Quill (`quill` v2) wrapped in `components/ui/rich-text-editor.tsx`          |
-| **UI Components**        | shadcn/ui (`base-nova` preset, `@base-ui/react`, `cva`, `lucide-react`)     |
-| **Client State / Cache** | `@tanstack/react-query` v5                                                  |
-| **Runtime Validation**   | Zod v4 (frontend/shared), `class-validator` / `class-transformer` (backend) |
-| **Formatting & Linting** | Prettier 3, ESLint 9, Oxlint, lint-staged, Husky 9                          |
+| Layer                     | Technologies                                                                |
+| ------------------------- | --------------------------------------------------------------------------- |
+| **Package Manager**       | `pnpm` (v11+)                                                               |
+| **Monorepo Engine**       | `turbo` (Turborepo v2)                                                      |
+| **Runtime Environment**   | Node.js `>= 24`                                                             |
+| **Backend Framework**     | NestJS 11                                                                   |
+| **Database & ORM**        | PostgreSQL + Prisma 7 (`@prisma/adapter-pg`, driver adapters)               |
+| **Caching & Queues**      | Redis (`@nestjs-modules/ioredis` / `ioredis`) + BullMQ                      |
+| **Email Service**         | Resend API (`resend`)                                                       |
+| **AI Assistant**          | Vercel AI SDK (`ai`), OpenRouter + Google Gemini (multi-key pools, no Groq) |
+| **Frontend Framework**    | Next.js 16 (Turbopack, App Router) + React 19                               |
+| **Frontend Styling**      | Tailwind CSS v4 (`@tailwindcss/postcss`, PostCSS 8) + `tw-animate-css`      |
+| **Rich Text Editor**      | Quill (`quill` v2) wrapped in `components/ui/rich-text-editor.tsx`          |
+| **UI Components**         | shadcn/ui (`base-nova` preset, `@base-ui/react`, `cva`, `lucide-react`)     |
+| **Client State / Charts** | `@tanstack/react-query` v5, `zustand` v5, `recharts`                        |
+| **Runtime Validation**    | Zod v4 (frontend/shared), `class-validator` / `class-transformer` (backend) |
+| **Testing & Quality**     | Vitest v4, Prettier 3, ESLint 9, Oxlint, lint-staged, Husky 9               |
 
 ---
 
@@ -96,12 +96,12 @@ aayeshol/
 ### Application Entry Points
 
 - **Backend API**: `apps/api/src/main.ts`
-  - Bootstraps the NestJS IoC container.
-  - Listens on port `4000` (or `PORT` env var).
-  - Registers global validation pipes, standardized response interceptors, cookie parsers, and CORS headers.
+  - Bootstraps the NestJS IoC container on Express.
+  - Listens on port `3001` (`API_PORT` || `PORT` || `3001`) with global `/api` prefix.
+  - Registers global `HttpExceptionFilter` (normalized `ApiErrorResponse` envelopes), `ValidationPipe` (`whitelist: true`, `transform: true`), `cookieParser()`, and origin-validated CORS (`FRONTEND_URL`).
 - **Frontend App**: `apps/web/app/layout.tsx` & `apps/web/app/page.tsx`
   - Bootstraps the Next.js App Router root layout.
-  - Mounts global CSS (`app/globals.css`), typography fonts (`next/font/local` & `next/font/google`), and React Query providers.
+  - Mounts global CSS (`app/globals.css`), typography fonts, and `QueryProvider` / `ThemeProvider` providers.
   - Listens on port `3000`.
 
 ### Core Data Flow 1: 2-Step OTP Authentication Flow
@@ -155,7 +155,7 @@ Issue Refresh Token (HTTP-Only Secure Cookie - 7 hours lifetime)
 Always execute commands from the repository root using `pnpm`. Turborepo handles task orchestration, dependency graphs, and caching:
 
 ```bash
-# Start all applications in development mode (API on :4000, Web on :3000)
+# Start all applications in development mode (API on :3001/api, Web on :3000)
 pnpm dev
 
 # Build all applications and packages

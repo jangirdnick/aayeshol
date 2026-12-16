@@ -85,17 +85,26 @@ sequenceDiagram
 - **Step 2 Trigger**: User submits `challengeId` and OTP.
 - **Step 2 Process**: Validates OTP hash. Creates a `Session` in Postgres. Updates `Account.refreshToken` hash. Issues 8-minute JWT access token and 7-hour HTTP-only refresh token cookie.
 
-### 3. Refresh Token Rotation
+### 3. Refresh Token Rotation & Session Management
 
-- **Trigger**: Access token expires; client calls `/auth/refresh`.
-- **Process**: Validates HTTP-only cookie. Looks up `Session`. Verifies refresh token hash in `Account`. Issues new JWT and rotates the refresh token cookie.
+- **Trigger**: Access token expires; client calls `/api/auth/refresh`.
+- **Process**: Validates HTTP-only cookie, looks up active `RefreshToken`/`Session`, rotates refresh token on every use while retaining a 5-hour grace window for old tokens during flaky network retries, and revokes the token family if expired/compromised tokens are replayed.
+- **Sessions & Profile**: Authenticated users can retrieve their profile (`GET /api/auth/me`), update display details (`PATCH /api/auth/profile`), list active sessions (`GET /api/auth/sessions`), and revoke individual sessions (`DELETE /api/auth/sessions/:id`).
 
-### 4. Logout
+### 4. Demo / Recruiter OTP Bypass (`DEMO_ACCESS_EMAILS`)
 
-- **Trigger**: Client calls `/auth/logout`.
-- **Process**: Deletes the `Session` from Postgres using the session ID embedded in the JWT. Clears the HTTP-only refresh token cookie from the response.
+- Emails listed in `DEMO_ACCESS_EMAILS` paired with `DEMO_ACCESS_PASSWORD` are still verified against PostgreSQL `User` / `Account` records, but skip email OTP verification and 2FA OTP login (`issueBypassSession` issues `accessToken` + HTTP-only `refreshToken` cookie directly).
 
-### 5. Password Reset
+### 5. Account Deletion
+
+- `DELETE /api/auth/account` (`DeleteAccountDto`) requires the current password and explicit `'DELETE'` confirmation, cascading across PostgreSQL `User` relations, evicting Redis session keys, clearing cookies, and sending a non-blocking confirmation email.
+
+### 6. Logout
+
+- **Trigger**: Client calls `/api/auth/logout`.
+- **Process**: Deletes the `Session` from Postgres and evicts Redis cache keys. Clears the HTTP-only refresh token cookie from the response.
+
+### 7. Password Reset
 
 - **Initiation**: Generates OTP and stores hash in Redis (`auth:password-reset:{id}` - 10m).
 - **Completion**: Validates OTP and updates password hash in PostgreSQL.
@@ -179,16 +188,21 @@ private getRequestContext(req: Request): RequestContext {
 
 ## G. API Reference
 
-| Method | Route                       | Purpose                  | Auth   | Payload                             | Success Response               |
-| ------ | --------------------------- | ------------------------ | ------ | ----------------------------------- | ------------------------------ |
-| `POST` | `/api/auth/register`        | Create account           | Public | `{ name, email, password }`         | `201` + `challengeId`          |
-| `POST` | `/api/auth/verify-email`    | Validate email           | Public | `{ challengeId, otp }`              | `200` + Confirmation           |
-| `POST` | `/api/auth/login`           | Check password, send OTP | Public | `{ email, password }`               | `200` + `challengeId`          |
-| `POST` | `/api/auth/verify-otp`      | Validate OTP, get tokens | Public | `{ challengeId, otp }`              | `200` + `accessToken` + Cookie |
-| `POST` | `/api/auth/refresh`         | Rotate tokens            | Public | Cookie `refresh_token`              | `200` + `accessToken` + Cookie |
-| `POST` | `/api/auth/forgot-password` | Send password reset OTP  | Public | `{ email }`                         | `200` + `challengeId`          |
-| `POST` | `/api/auth/reset-password`  | Reset password using OTP | Public | `{ challengeId, otp, newPassword }` | `200` + Confirmation           |
-| `POST` | `/api/auth/logout`          | Invalidate session       | JWT    | `None`                              | `200` + Cleared Cookie         |
+| Method   | Route                       | Purpose                        | Auth   | Payload                                        | Success Response               |
+| -------- | --------------------------- | ------------------------------ | ------ | ---------------------------------------------- | ------------------------------ |
+| `POST`   | `/api/auth/register`        | Create account                 | Public | `{ name, email, password }`                    | `201` + `challengeId`          |
+| `POST`   | `/api/auth/verify-email`    | Validate email                 | Public | `{ challengeId, otp }`                         | `200` + Confirmation           |
+| `POST`   | `/api/auth/login`           | Check password, send OTP       | Public | `{ email, password }`                          | `200` + `challengeId`          |
+| `POST`   | `/api/auth/verify-otp`      | Validate OTP, get tokens       | Public | `{ challengeId, otp }`                         | `200` + `accessToken` + Cookie |
+| `POST`   | `/api/auth/refresh`         | Rotate tokens                  | Public | Cookie `refresh_token`                         | `200` + `accessToken` + Cookie |
+| `POST`   | `/api/auth/forgot-password` | Send password reset OTP        | Public | `{ email }`                                    | `200` + `challengeId`          |
+| `POST`   | `/api/auth/reset-password`  | Reset password using OTP       | Public | `{ challengeId, otp, newPassword }`            | `200` + Confirmation           |
+| `POST`   | `/api/auth/logout`          | Invalidate session             | JWT    | `None`                                         | `200` + Cleared Cookie         |
+| `GET`    | `/api/auth/me`              | Retrieve authenticated profile | JWT    | `None`                                         | `200` + `SafeUser`             |
+| `PATCH`  | `/api/auth/profile`         | Update profile details         | JWT    | `UpdateProfileDto` (`name`, `avatar`)          | `200` + `SafeUser`             |
+| `GET`    | `/api/auth/sessions`        | List active user sessions      | JWT    | `None`                                         | `200` + `UserSessionSummary[]` |
+| `DELETE` | `/api/auth/sessions/:id`    | Revoke a specific session      | JWT    | Param `id` (`SessionIdParamDto`)               | `200` + Confirmation           |
+| `DELETE` | `/api/auth/account`         | Permanently delete account     | JWT    | `DeleteAccountDto` (`password`, `confirmText`) | `200` + Cleared Cookie         |
 
 ## H. Error Handling and Security
 

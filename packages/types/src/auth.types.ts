@@ -90,17 +90,25 @@ export interface ResetPasswordRequestPayload {
 
 /**
  * Successful response data from POST /auth/login
+ * Normal users receive `challengeId` for Step 2 OTP verification.
+ * Allowlisted demo access emails receive `bypassedOtp: true` with `accessToken` and `user`.
  */
 export interface LoginChallengeResponse {
-  challengeId: string;
+  challengeId?: string;
+  bypassedOtp?: boolean;
+  accessToken?: string;
+  user?: SafeUser;
 }
 
 /**
  * Successful response data from POST /auth/register
  */
 export interface RegisterChallengeResponse {
-  challengeId: string;
+  challengeId?: string;
   userId: string;
+  bypassedOtp?: boolean;
+  accessToken?: string;
+  user?: SafeUser;
 }
 
 /**

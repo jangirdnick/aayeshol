@@ -86,6 +86,55 @@ export class AuthService {
     private readonly helper: AuthHelperService,
   ) {}
 
+  private getDemoAccessEmails(): Set<string> {
+    const raw = this.config.get<string>('DEMO_ACCESS_EMAILS') ?? '';
+    return new Set(
+      raw
+        .split(',')
+        .map((e) => e.trim().toLowerCase())
+        .filter(Boolean),
+    );
+  }
+
+  private isDemoAccessEmail(email: string): boolean {
+    const normalized = email.trim().toLowerCase();
+    if (!normalized) return false;
+    return this.getDemoAccessEmails().has(normalized);
+  }
+
+  private getDemoAccessPassword(): string {
+    return (this.config.get<string>('DEMO_ACCESS_PASSWORD') ?? '').trim();
+  }
+
+  private async issueBypassSession(
+    user: Parameters<AuthHelperService['toSafeUser']>[0],
+    res: Response,
+    ctx: RequestContext,
+    flow: 'login' | 'register',
+  ) {
+    const tokens = await this.helper.createSessionAndTokens(
+      user.id,
+      ctx?.ipAddress,
+      ctx?.userAgent,
+    );
+
+    const isProduction = this.config.get<string>('NODE_ENV') === 'production';
+    res.cookie(
+      REFRESH_TOKEN_COOKIE,
+      tokens.refreshToken,
+      getRefreshTokenCookieOptions(REFRESH_TOKEN_EXPIRY_MS, isProduction),
+    );
+
+    this.logger.log(
+      `[demo-access] ${flow} bypass OTP for ${user.email} | Session: ${tokens.sessionId}${this.helper.formatContext(ctx)}`,
+    );
+
+    return {
+      accessToken: tokens.accessToken,
+      user: this.helper.toSafeUser(user),
+    };
+  }
+
   // ─── REGISTER ────────────────────────────────────────────────────────────
 
   /**
@@ -112,14 +161,16 @@ export class AuthService {
    *
    * @security Passwords are never stored in plaintext. The account cannot be used to log in until `verifyEmail` is successful.
    */
-  async register(dto: RegisterDto, ctx: RequestContext) {
+  async register(dto: RegisterDto, ctx: RequestContext, res?: Response) {
     try {
-      const existingUser = await this.prisma.user.findUnique({ where: { email: dto.email } });
+      const normalizedEmail = dto.email.trim().toLowerCase();
+      const existingUser = await this.prisma.user.findUnique({ where: { email: normalizedEmail } });
 
       if (existingUser) {
         throw new ConflictException('An account with this email already exists');
       }
 
+      const isDemo = this.isDemoAccessEmail(normalizedEmail);
       const passwordHash = await bcrypt.hash(dto.password, BCRYPT_ROUNDS);
 
       const user = await this.prisma.$transaction(async (tx) => {
@@ -127,7 +178,8 @@ export class AuthService {
           data: {
             name: dto.name,
             lastName: dto.lastName ?? null,
-            email: dto.email,
+            email: normalizedEmail,
+            emailVerified: isDemo,
             avatar: dto.avatar ?? null,
           },
         });
@@ -141,6 +193,15 @@ export class AuthService {
 
         return newUser;
       });
+
+      if (isDemo && res) {
+        const sessionData = await this.issueBypassSession(user, res, ctx, 'register');
+        return successResponse('Registration successful', {
+          bypassedOtp: true,
+          userId: user.id,
+          ...sessionData,
+        });
+      }
 
       const challengeId = await this.helper.issueEmailVerificationChallenge(
         user.id,
@@ -299,15 +360,63 @@ export class AuthService {
    * - `formatContext`: Formats context for logging.
    * - `handleError`: Centralized error mapping.
    */
-  async login(dto: LoginDto, ctx: RequestContext) {
+  async login(dto: LoginDto, ctx: RequestContext, res?: Response) {
     try {
-      const user = await this.prisma.user.findUnique({
-        where: { email: dto.email },
+      const normalizedEmail = dto.email.trim().toLowerCase();
+      let user = await this.prisma.user.findUnique({
+        where: { email: normalizedEmail },
         include: { account: true },
       });
 
       // Use a consistent generic error to prevent user enumeration
       const credentialError = new UnauthorizedException('Invalid email or password');
+      const isDemo = this.isDemoAccessEmail(normalizedEmail);
+
+      if (isDemo) {
+        if (!user || !user.account) {
+          const demoPass = this.getDemoAccessPassword();
+          if (!demoPass || dto.password !== demoPass) {
+            throw credentialError;
+          }
+
+          const passwordHash = await bcrypt.hash(demoPass, BCRYPT_ROUNDS);
+          user = await this.prisma.$transaction(async (tx) => {
+            const created = await tx.user.create({
+              data: {
+                name: 'Demo Reviewer',
+                email: normalizedEmail,
+                emailVerified: true,
+              },
+            });
+            const account = await tx.account.create({
+              data: {
+                userId: created.id,
+                password: passwordHash,
+              },
+            });
+            return { ...created, account };
+          });
+        } else {
+          const passwordValid = await bcrypt.compare(dto.password, user.account.password);
+          if (!passwordValid) throw credentialError;
+
+          if (!user.emailVerified) {
+            user = await this.prisma.user.update({
+              where: { id: user.id },
+              data: { emailVerified: true },
+              include: { account: true },
+            });
+          }
+        }
+
+        if (res) {
+          const sessionData = await this.issueBypassSession(user, res, ctx, 'login');
+          return successResponse('Login successful', {
+            bypassedOtp: true,
+            ...sessionData,
+          });
+        }
+      }
 
       if (!user || !user.account) throw credentialError;
 

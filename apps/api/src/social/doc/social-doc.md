@@ -101,11 +101,12 @@ apps/api/src/social/
 │   ├── x.strategy.ts             # Twitter API v2 OAuth 2.0 PKCE strategy
 │   └── instagram.strategy.ts     # Instagram Graph API strategy
 ├── templates/
-│   └── social-email.template.ts  # Dark-themed HTML email template for Resend
+│   └── social-email.template.ts  # Dark-themed HTML email templates (connected + expiry alert)
 ├── types/
 │   └── social.types.ts           # OAuthStateData, SocialAuthProfile, contracts
 ├── utils/
 │   └── crypto.util.ts            # AES-256-GCM symmetric token encryption
+├── social-token-refresh.service.ts # 6h proactive token refresh sweep & expiry warning alerts
 ├── social.controller.ts          # REST endpoints for initiation, callbacks, listing & deleting
 ├── social.service.ts             # Core business logic, token encryption, state & email orchestration
 └── social.module.ts              # NestJS module declaration wiring all dependencies
@@ -126,8 +127,8 @@ apps/api/src/social/
     - `drive.readonly`: Read, fetch, select, and stream media files from the user's Google Drive for automated post attachments (authorized via `/api/social/youtube`).
     - `userinfo.profile`, `userinfo.email`: Channel identity & email.
   - **LinkedIn:** `openid`, `profile`, `email`, `w_member_social` (Create and publish member posts). `r_member_social` is partner-only and is NOT requested. `r_1st_connections_size` (connections count) is also NOT requested by default — LinkedIn rejects the entire authorization flow if a scope is not authorized in the Developer Portal. Enable it in the portal first, then opt in via env `LINKEDIN_EXTRA_SCOPES=r_1st_connections_size` and reconnect.
-  - **X (Twitter):** `tweet.read`, `tweet.write` (Create and delete tweets), `users.read`, `media.write` (Upload media/images/videos for tweets), `offline.access` (Persistent background refresh tokens).
-  - **Instagram:** `instagram_business_basic` (User profile & media metadata), `instagram_business_manage_insights` (reach/views/profile visits for the Platform Report), `instagram_business_content_publish` (Create & publish photos, reels, carousels), `instagram_business_manage_comments` (Read & delete comments).
+  - **X (Twitter) _(Currently Paused — Coming Soon)_:** `XOAuthGuard` blocks initiation with HTTP `503 ServiceUnavailableException` (`"X (Twitter) integration is coming soon."`) unless `ENABLE_X_INTEGRATION === 'true'`. When enabled, scopes are `tweet.read`, `tweet.write`, `users.read`, `media.write`, `offline.access`.
+  - **Instagram:** `instagram_business_basic`, `instagram_business_manage_insights` (reach/views/profile visits for the Platform Report), `instagram_business_content_publish`, `instagram_business_manage_comments`.
 - **`normalizeOAuthCallbackUrl()`**: Callback env values are sanitized (surrounding quotes, trailing ` # comment`, trailing slash stripped) before being handed to Passport — pasted production values otherwise mismatch the registered redirect URI and OAuth fails. Strategies also log the resolved callback URL at startup. Production loads `.env.production` when `NODE_ENV=production` (see `app.module.ts` envFilePath), and the exact production callback URIs must be registered in Google Cloud Console / LinkedIn Developer Portal (e.g. `https://api.aayeshol.nickdev.space/api/social/youtube/callback`).
 
 ### 2. `crypto.util.ts` (AES-256-GCM Symmetric Encryption)
@@ -201,7 +202,7 @@ Database schema me clearly defined hai:
   - Long-Lived Token Exchange: `https://graph.instagram.com/access_token?grant_type=ig_exchange_token`
   - Profile Endpoint: `https://graph.instagram.com/me?fields=id,username,account_type`
   - Scope separator: `,` (comma-separated, mandatory for Instagram OAuth)
-  - Scopes: `instagram_business_basic, instagram_business_content_publish, instagram_business_manage_comments`.
+  - Scopes: `instagram_business_basic`, `instagram_business_manage_insights`, `instagram_business_content_publish`, `instagram_business_manage_comments`.
 
 ### 5. Guards Architecture (Initiate vs. Callback)
 

@@ -74,12 +74,13 @@ apps/api/src/ai-content/
 │   ├── ai-content-doc.md                # Architecture & technical reference (this file)
 │   └── ai-content-api-test-doc.md       # API testing, cURL, payload & frontend integration guide
 ├── dto/
-│   └── generate-content.dto.ts          # AiGenerationPayloadDto (class-validator)
+│   ├── generate-content.dto.ts          # AiGenerationPayloadDto (class-validator)
+│   └── refine-content.dto.ts            # RefineContentDto (single-platform rewrite)
 ├── ingestion/
-│   ├── content-ingestion.service.ts     # Unified facade for Tone DNA & media analysis
-│   ├── media-vision.service.ts          # Vision analysis (key-pooled: OpenRouter image, Gemini video/doc first)
-│   └── url-scraper.service.ts           # Web article/post scraper (6s timeout, og-meta first, HTML strip)
+│   ├── content-ingestion.service.ts     # Unified facade for Tone DNA & media analysis (Drive + text)
+│   └── media-vision.service.ts          # Vision analysis (key-pooled: OpenRouter image, Gemini video/doc first)
 ├── prompts/
+│   ├── media-context.util.ts            # Attached Drive media + analysis prompt context formatting
 │   ├── system.prompt.ts                 # Universal persona + Tone DNA/Master Title injection
 │   ├── x.prompt.ts                      # Twitter prompt builder
 │   ├── linkedin.prompt.ts               # LinkedIn prompt builder
@@ -88,9 +89,14 @@ apps/api/src/ai-content/
 │   └── templates/                       # Raw prompt text templates (*.prompt.txt)
 ├── types/
 │   └── ai-content.types.ts              # PromptContext, GeneratedPlatformPost, AiGenerationResponse
-├── ai-content.controller.ts             # POST /api/ai-content/generate
+├── utils/
+│   ├── error-sanitize.util.ts           # Credential/API-key redaction in error logs
+│   ├── model-providers.util.ts          # KeyPool rotation (OPENAI_API_KEY_1..N, GOOGLE_GENERATIVE_AI_API_KEY_1..N)
+│   ├── refusal.util.ts                  # Model refusal & loop detector
+│   └── structured-fallback.util.ts      # Raw-JSON text fallback when generateObject returns no tool call
+├── ai-content.controller.ts             # POST /api/ai-content/generate & POST /api/ai-content/refine
 ├── ai-content.module.ts                 # NestJS module wiring
-└── ai-content.service.ts                # End-to-end 3-priority orchestrator
+└── ai-content.service.ts                # End-to-end 3-priority orchestrator & single-platform refine
 ```
 
 ---
@@ -125,7 +131,10 @@ apps/api/src/ai-content/
 - **Key pools** (`utils/model-providers.util.ts`): `OPENAI_API_KEY_1..5` (+ legacy `OPENAI_API_KEY`) and `GOOGLE_GENERATIVE_AI_API_KEY_1..5` (+ legacy) form shared process-wide pools. On HTTP 429 (or transient 5xx/timeout) the current key is cooled down (Retry-After header or 60s) and the same model retries with the next key; only when every key is cooling does the cascade escalate to the next model. Attempt logs show the active key (`[key 2/3]`).
 - **Refusal firewall** (`utils/refusal.util.ts`): outputs matching refusal patterns (e.g. `ERROR 451: I CANNOT FULFILL…`) or repeated-line loops are rejected — no same-tier retry, immediate tier escalation, and on the last tier the platform fails explicitly instead of saving the refusal as a post.
 - **Structured text fallback** (`utils/structured-fallback.util.ts`): if `generateObject` yields `NoObjectGeneratedError` (common on free OpenRouter models that don't emit tool calls), the same model is retried in raw-JSON text mode; extraction handles fences/think tags, balanced braces, wrong-key JSON remapping, and plain-text posts for single-field schemas, then schema-validates locally. All `generateObject`/`generateText` calls set `maxRetries: 0` so the SDK never burns the same dead key internally — key rotation is owned by the pools above (429 + transient errors like Google `high demand` overloads rotate keys; attempt logs show `[key N/M]`).
-- **URL ingestion Coming Soon (removed 2026-12-15):** Tone DNA reference/screenshot URLs and attached media URLs are ignored with a warning; Google Drive files + sample_text are the active paths. (Previous scraper/social-page enrichment was removed — Drive full-file analysis is more accurate than page scraping.)
+- **URL ingestion Coming Soon (removed 2026-12-15):** Tone DNA reference/screenshot URLs and attached media URLs are ignored with a warning; Google Drive files + `sample_text` are the active paths. (Previous scraper/social-page enrichment was removed — Drive full-file analysis is more accurate than page scraping.)
+- **All-platform failure response:** If every platform in Priority 2 fails after key rotation and fallback tiers, `AIContentService` throws `ServiceUnavailableException` (HTTP `503`) rather than saving or returning synthetic placeholder copy.
+- **Single-platform refine (`POST /api/ai-content/refine`):** `RefineContentDto` rewrites a single platform's existing post against a targeted `instruction` without re-running Priority 1 (`AuxContextAgent`) or Priority 3 (`SchedulerAgent`).
+- **Disconnect cancellation:** `AIContentController` binds Express `req.on('close')` to an `AbortController` so browser navigation or user cancellation aborts in-flight LLM/vision requests immediately.
 
 ## 6. Priority 3: 24/7 Scheduling Rules Summary
 

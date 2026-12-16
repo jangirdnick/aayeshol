@@ -26,12 +26,16 @@ Welcome to the technical documentation for the **Account Modular System** (`apps
 ### 2. Core API Endpoints (`apps/api/src/auth`)
 
 ```text
-POST /api/auth/login            -> Step 1: Validates credentials, issues 5m OTP challengeId
+POST /api/auth/login            -> Step 1: Validates credentials, issues 5m OTP challengeId (skipped when DEMO_ACCESS_EMAILS + password match)
 POST /api/auth/verify-otp       -> Step 2: Validates OTP, issues accessToken + HTTP-only refresh cookie
 POST /api/auth/forgot-password  -> Issues password recovery challengeId & sends 6-digit OTP
 POST /api/auth/reset-password   -> Validates OTP and updates password in PostgreSQL
 POST /api/auth/refresh          -> Rotates HTTP-only cookie and issues new 8-minute JWT accessToken
 GET  /api/auth/me               -> Returns active user profile (SafeUser)
+PATCH /api/auth/profile         -> Updates authenticated user name / avatar
+GET  /api/auth/sessions         -> Lists active user sessions (UserSessionSummary[])
+DELETE /api/auth/sessions/:id   -> Revokes a single session
+DELETE /api/auth/account        -> Permanently deletes account after password + 'DELETE' confirmation
 POST /api/auth/logout           -> Clears active Session in PostgreSQL and revokes cookie
 ```
 

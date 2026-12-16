@@ -4,7 +4,11 @@
 
 The **Dashboard Platform Report** module (`apps/api/src/dashboard/`) provides centralized cross-platform performance analytics for authenticated Aayeshol users via `GET /api/dashboard/platform-report`.
 
-**Live platform-first (v2):** Display data is fetched live from platform APIs (YouTube Data API v3 + Analytics API, Instagram Graph API, LinkedIn REST) with a 5-minute Redis feed cache. It does **not** depend on DB-stored post metrics for counts/totals — `SocialPost` rows are only used to (a) link a live post back to AI Studio (`dbPostId`) and (b) fall back for LinkedIn's post list, whose partner-only read scope standard apps cannot use (metrics on those posts are still fetched live).
+**Live platform-first (v2):** For normal authenticated users, display data is fetched live from platform APIs (YouTube Data API v3 + Analytics API, Instagram Graph API, LinkedIn REST) with a 5-minute Redis feed cache. It does **not** depend on DB-stored post metrics for counts/totals — `SocialPost` rows are only used to (a) link a live post back to AI Studio (`dbPostId`) and (b) fall back for LinkedIn's post list, whose partner-only read scope standard apps cannot use (metrics on those posts are still fetched live).
+
+**Demo Mode (`demo-platform-report.data.ts`):** When `userId` matches `DEMO_USER_ID` (default `cmxpt6eko000202p2j6v33slf`), `DashboardService.getPlatformReport()` short-circuits before any DB, Redis, or external API call and returns a deterministic static JSON dataset (`buildDemoPlatformReport`) covering Instagram, YouTube, LinkedIn, X (_Coming Soon_), KPIs, Top 10 Posts, and Actionable Insights filtered by the requested date window and platform.
+
+**Range & Defaults:** Default query range is `365d` (`12M`); custom date ranges support up to `MAX_CUSTOM_RANGE_DAYS = 1825` (5 years). LinkedIn's platform card is currently surfaced in the UI as _Under development_ while X (Twitter) is _Coming Soon_.
 
 ---
 
@@ -40,6 +44,7 @@ apps/api/src/dashboard/
 ├── dashboard.controller.ts
 ├── dashboard.service.ts
 ├── dashboard.service.spec.ts
+├── demo-platform-report.data.ts
 └── dashboard.module.ts
 ```
 

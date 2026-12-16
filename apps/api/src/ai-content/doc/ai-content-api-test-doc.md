@@ -25,13 +25,14 @@ Is document me **AI Content Generation (`ai-content`)** API ko test karne aur **
 }
 ```
 
-### Error Response Envelope (`400` / `500`)
+### Error Response Envelope (`400` / `503` via Global `HttpExceptionFilter`)
 
 ```json
 {
+  "success": false,
   "statusCode": 400,
-  "message": ["base_content should not be empty", "platforms must not be empty"],
-  "error": "Bad Request"
+  "errorCode": "VALIDATION_ERROR",
+  "message": "platforms must not be empty"
 }
 ```
 
@@ -42,20 +43,22 @@ Is document me **AI Content Generation (`ai-content`)** API ko test karne aur **
 | Action                                         | Method | URL Path                   | Status Code | Description                                                                                             |
 | :--------------------------------------------- | :----- | :------------------------- | :---------- | :------------------------------------------------------------------------------------------------------ |
 | **Generate Multi-Platform Content & Schedule** | `POST` | `/api/ai-content/generate` | `200 OK`    | Runs Priority 1 (Tone DNA + Title) → Priority 2 (Parallel Platform Posts) → Priority 3 (24/7 Schedule). |
+| **Refine Single Platform Post**                | `POST` | `/api/ai-content/refine`   | `200 OK`    | Rewrites one platform's existing post against `instruction` without re-running P1 or P3.                |
 
 ---
 
 ## 3. Request Payload Specification (`AiGenerationPayloadDto`)
 
-| Field                 | Type           | Required | Allowed Values / Rules                                                            | Default          | Description                                                                                   |
-| :-------------------- | :------------- | :------- | :-------------------------------------------------------------------------------- | :--------------- | :-------------------------------------------------------------------------------------------- |
-| `base_content`        | `string`       | **Yes**  | Non-empty string                                                                  | —                | Core idea, topic, notes, ya draft jisse posts generate karne hain.                            |
-| `platforms`           | `string[]`     | **Yes**  | Non-empty array of `'twitter' \| 'linkedin' \| 'instagram' \| 'youtube'`          | —                | Target social platforms.                                                                      |
-| `language`            | `string`       | No       | `'english' \| 'hindi' \| 'hinglish'`                                              | `'english'`      | Output writing language.                                                                      |
-| `custom_instructions` | `string`       | No       | Any string                                                                        | —                | Extra formatting rules, negative constraints, ya specific instructions.                       |
-| `tone_dna`            | `ToneDnaInput` | No       | `{ reference_urls?: string[], screenshot_urls?: string[], sample_text?: string }` | —                | Reference posts/articles, UI screenshots, ya writing sample for Tone DNA extraction.          |
-| `media_urls`          | `string[]`     | No       | Array of image/media URLs                                                         | —                | Attached media URLs jinhe `MediaVisionService` analyze karke copywriters ko context deta hai. |
-| `timezone`            | `string`       | No       | Valid IANA timezone (e.g., `'Asia/Kolkata'`, `'America/New_York'`, `'UTC'`)       | `'Asia/Kolkata'` | Priority 3 `SchedulerAgent` ke 24/7 peak-window calculation ke liye user timezone.            |
+| Field                 | Type           | Required | Allowed Values / Rules                                                      | Default          | Description                                                                                       |
+| :-------------------- | :------------- | :------- | :-------------------------------------------------------------------------- | :--------------- | :------------------------------------------------------------------------------------------------ |
+| `base_content`        | `string`       | **Yes**  | Non-empty string                                                            | —                | Core idea, topic, notes, ya draft jisse posts generate karne hain.                                |
+| `platforms`           | `string[]`     | **Yes**  | Non-empty array of `'twitter' \| 'linkedin' \| 'instagram' \| 'youtube'`    | —                | Target social platforms.                                                                          |
+| `language`            | `string`       | No       | `'english' \| 'hindi' \| 'hinglish'`                                        | `'english'`      | Output writing language.                                                                          |
+| `custom_instructions` | `string`       | No       | Any string                                                                  | —                | Extra formatting rules, negative constraints, ya specific instructions.                           |
+| `tone_dna`            | `ToneDnaInput` | No       | `{ reference_urls?, screenshot_urls?, drive_file_ids?, sample_text? }`      | —                | Google Drive files + `sample_text` are active for Tone DNA extraction (URL scraping Coming Soon). |
+| `drive_file_ids`      | `string[]`     | No       | Up to 10 Google Drive file IDs                                              | —                | Attached Drive images/videos/PDFs analyzed by `MediaVisionService`.                               |
+| `media_urls`          | `string[]`     | No       | Array of image/media URLs                                                   | —                | Legacy URL list (currently ignored with warning; use `drive_file_ids`).                           |
+| `timezone`            | `string`       | No       | Valid IANA timezone (e.g., `'Asia/Kolkata'`, `'America/New_York'`, `'UTC'`) | `'Asia/Kolkata'` | Priority 3 `SchedulerAgent` ke 24/7 peak-window calculation ke liye user timezone.                |
 
 ---
 

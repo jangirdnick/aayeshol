@@ -16,6 +16,7 @@ import { Platform, PostStatus } from '../generated/prisma/enums.js';
 import { RedisService } from '../infrastructure/redis/redis.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { SocialService } from '../social/social.service.js';
+import { buildDemoPlatformReport, isDemoReportUser } from './demo-platform-report.data.js';
 import type { PlatformReportQueryDto } from './dto/platform-report.dto.js';
 
 const PLATFORM_FEED_CACHE_TTL_SECONDS = 300; // 5 minutes
@@ -199,6 +200,16 @@ export class DashboardService {
     const forceRefresh = Boolean(query.refresh);
     const { startDate, endDate, windowStartUtc, windowEndUtc, todayDateStr } =
       this.resolveDateWindow(range, query.startDate, query.endDate, timezone);
+
+    if (isDemoReportUser(userId)) {
+      return buildDemoPlatformReport({
+        range,
+        startDate,
+        endDate,
+        timezone,
+        platformFilter: query.platform,
+      });
+    }
 
     const [accounts, dbPosts] = await Promise.all([
       this.prisma.socialAccount.findMany({
