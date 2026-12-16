@@ -13,10 +13,10 @@ This document serves as the dedicated engineering manual and AI coding agent ins
 - **Authentication Views**: High-conversion, accessible UI for 2-step OTP registration, login, forgot password, and session handling (`modular/account`).
 - **Dashboard Shell & Layout**: Fully responsive desktop sticky sidebar and mobile drawer with brand controls, user profile card, divider borders, and light/dark theme switch (`modular/dashboard`).
 - **AI Content Studio**: Multi-provider AI workbench (OpenRouter + Google Gemini cascades) for platform-specific captions, hashtags, and platform-native media previews (`/dashboard/ai-studio`). Top posts from the Dashboard Platform Report can be handed off here (Remix / Repurpose / Tone DNA sample) via one-shot sessionStorage (`lib/analytics-handoff.ts`).
-- **Publishing Calendar & Pipeline**: Calendar view for delayed publication jobs managed by BullMQ (`/dashboard/calendar`).
-- **Asset Library**: High-capacity media browser streaming assets directly from Google Drive (`/dashboard/assets`).
-- **Account & Social Integrations**: OAuth connection dashboards for LinkedIn, X (Twitter), Instagram/Meta, YouTube, and Google Drive (`/dashboard/integrations` via `modular/integrations`).
-- **Settings & User Preferences**: Dedicated panel for profile details, credentials, and app preferences (`/dashboard/settings`).
+- **Publishing Calendar & Pipeline**: Timezone-aware monthly calendar, 4-platform status summary grid, and infinite-scroll day drawer (`/dashboard/calendar`).
+- **Asset Library**: Live Google Drive media browser with category filters, search, preview modal, and one-click _Use in AI Studio_ handoff (`/dashboard/assets`).
+- **Account & Social Integrations**: OAuth connection dashboards for LinkedIn, Instagram/Meta, YouTube + Google Drive, and X / Twitter (_Coming Soon_ disabled state) (`/dashboard/integrations` via `modular/integrations`).
+- **Settings & User Preferences**: Single-page settings workbench for profile updates, local workspace preferences (default timezone & AI language), active session revocation, legal links, and account deletion (`/dashboard/settings` via `modular/settings`).
 
 ---
 
@@ -41,13 +41,16 @@ apps/web/
 │       ├── page.tsx                  # Dashboard overview incl. live Platform Report (per-platform analytics, Top 10, AI Studio handoff)
 │       ├── ai-studio/page.tsx        # AI Studio workbench (supports ?postId= draft/post hydration)
 │       ├── calendar/page.tsx         # Data-backed Publishing Calendar, 4-platform stats & infinite-scroll day dialog
-│       ├── assets/page.tsx           # Assets route (currently static placeholder)
-│       ├── integrations/page.tsx     # Social accounts OAuth connection panel (LinkedIn, X, Instagram, YouTube + Drive)
-│       └── settings/page.tsx         # Settings route (currently static placeholder)
+│       ├── assets/page.tsx           # Live Google Drive media browser (AssetsLibraryView)
+│       ├── integrations/page.tsx     # Social accounts OAuth connection panel (LinkedIn, Instagram, YouTube + Drive; X Coming Soon)
+│       └── settings/page.tsx         # Single-page Settings workbench (Profile, Preferences, Sessions, Danger Zone)
+│   ├── privacy-policy/page.tsx       # Public Privacy Policy view (alias /privacy)
+│   └── terms/page.tsx                # Public Terms of Service view (alias /terms-of-service)
 ├── modular/                          # Domain-driven modular feature architecture
-│   ├── account/                      # Authentication domain module
+│   ├── account/                      # Authentication domain module (incl. doc/)
 │   │   ├── api/                      # Auth API service client
 │   │   ├── components/               # Auth form fields, OTP verification & layouts
+│   │   ├── doc/                      # Account API & architecture guides
 │   │   ├── hooks/                    # TanStack Query auth mutations & current user query
 │   │   ├── providers/                # AuthProvider, AuthGuard, GuestGuard
 │   │   ├── schemas/                  # Zod v4 validation schemas (login, OTP, reset)
@@ -56,31 +59,38 @@ apps/web/
 │   │   ├── utils/                    # Regex validators and error mappers
 │   │   └── index.ts                  # Public module barrel export
 │   ├── ai-studio/                    # AI Studio workbench & multi-post module
-│   │   ├── api/                      # Axios client for POST /api/ai-content/generate
-│   │   ├── components/               # AiStudioHeader, PostComposerSection, PlatformPostDialog (platform-native previews & multi-media), ToneDnaCard, AiConversationSection, StudioCelebrationDialog, AiStudioView
-│   │   ├── hooks/                    # Single-flight useGenerateAiContentMutation & useLatestAiContentResult
+│   │   ├── api/                      # Axios client for POST /api/ai-content/generate & /refine
+│   │   ├── components/               # AiStudioHeader, PostComposerSection, PlatformPostDialog, ToneDnaCard, AiConversationSection, StudioProcessDialog, AiPipelineDialog, StudioCelebrationDialog, ApiErrorDialog, AiStudioView
+│   │   ├── doc/                      # ai-studio-doc.md
+│   │   ├── hooks/                    # Single-flight useGenerateAiContentMutation & useRefineAiContentMutation
 │   │   ├── schemas/                  # Zod v4 platform-specific multi-post & payload schemas
 │   │   ├── types/                    # AI Studio contracts & multi-post draft types
-│   │   ├── utils/                    # API/form error normalization & message mapping
+│   │   ├── utils/                    # ai-studio-error.util.ts, ai-studio-storage.util.ts, tone-presets.util.ts
 │   │   └── index.ts
 │   ├── calendar/                     # Publishing Calendar & Platform Stats module
-│   │   ├── api/                      # Axios client for /api/posts/calendar/*
-│   │   ├── components/               # CalendarView, CalendarDayDialog (filters + IntersectionObserver infinite scroll), CalendarPlatformStatsGrid
-│   │   ├── hooks/                    # useCalendarMonthQuery, useCalendarDayInfiniteQuery, useCalendarStatsQuery
+│   │   ├── api/                      # Axios client for /api/posts/calendar/*, /posts/:id, /posts/analytics/sync
+│   │   ├── components/               # CalendarView, CalendarHeader, CalendarGrid, CalendarDayDialog, CalendarPlatformStatsGrid
+│   │   ├── constants/                # Status badges & sort/filter definitions
+│   │   ├── doc/                      # calendar-doc.md
+│   │   ├── hooks/                    # useCalendarOverviewQuery, useCalendarDayPostsQuery, update/delete/sync mutations
+│   │   ├── schemas/                  # calendar.schema.ts
 │   │   └── index.ts
-│   ├── drafts/                       # Draft CRUD Axios API, Zod schemas & TanStack Query hooks
-│   ├── drive/                        # Google Drive Media Picker Dialog, DriveThumbnail & preview blob hooks
-│   ├── integrations/                 # Social & Google Drive OAuth integrations module
+│   ├── drafts/                       # Draft CRUD Axios API, Zod schemas, TanStack Query hooks & doc/
+│   ├── drive/                        # Google Drive AssetsLibraryView, Media Picker Dialog, DriveThumbnail, ai-studio-link.util.ts & doc/
+│   ├── integrations/                 # Social & Google Drive OAuth integrations module (incl. doc/)
 │   │   ├── api/                      # Axios client for /api/social/* (including Google Drive)
 │   │   ├── components/               # IntegrationsView, IntegrationsHeader, PlatformCard, PlatformBrandIcon, DisconnectDialog
-│   │   ├── constants/                # SUPPORTED_SOCIAL_PLATFORMS metadata
+│   │   ├── constants/                # SUPPORTED_SOCIAL_PLATFORMS metadata (X marked comingSoon: true)
+│   │   ├── doc/                      # integrations-doc.md
 │   │   ├── hooks/                    # useIntegrations, useConnectSocial, useSocialAccountsQuery, useDisconnectSocialMutation
 │   │   ├── types/                    # ConnectedSocialAccount, SupportedPlatformId
 │   │   └── index.ts
-│   ├── legal/                        # Privacy Policy & Terms of Service views
-│   ├── posts/                        # Live & scheduled publishing API client & TanStack Query mutations
-│   └── dashboard/                    # Dashboard feature domain module
-│       ├── components/               # Dashboard layout components
+│   ├── legal/                        # LegalNavbar, TableOfContents, LegalFooter & doc/
+│   ├── posts/                        # Live & scheduled publishing API client, TanStack Query mutations & doc/
+│   ├── settings/                     # Single-page SettingsView, settingsApi, preferences.util.ts & doc/
+│   └── dashboard/                    # Dashboard feature domain module (incl. doc/)
+│       ├── api/                      # dashboard.api.ts
+│       ├── components/               # DashboardShell, DashboardPageHeader, DashboardOverviewView, PublishingHeatmapCard, PlatformReportSection, sidebar/*
 │       │   ├── sidebar/              # Tightly coupled sidebar subcomponents
 │       │   │   ├── Sidebar.tsx            # Main composite Sidebar component
 │       │   │   ├── SidebarHeader.tsx      # Logo + collapse/expand control
@@ -116,7 +126,10 @@ apps/web/
 │       ├── switch.tsx                # Switch toggle with thumb (@base-ui/react/switch)
 │       └── tooltip.tsx               # Tooltip popup with portal (@base-ui/react/tooltip)
 ├── lib/                              # Shared frontend utilities
-│   ├── query.ts                      # QueryClient configuration & cache invalidation
+│   ├── analytics-handoff.ts          # One-shot sessionStorage Top-10 post handoff to AI Studio
+│   ├── errors/api-error.util.ts      # Standardized parseApiError() & FormattedApiError formatter
+│   ├── http/axios-client.ts          # Axios instance, ApiClientError, 401 refresh interceptor
+│   ├── query/                        # QueryClient factory, QueryProvider & typed queryKeys
 │   └── utils.ts                      # Shared cn() class-merging helper
 ├── public/                           # Static public assets
 │   ├── application-side-nav.jpg      # Official UI/UX reference design for dashboard side nav
@@ -139,13 +152,13 @@ apps/web/
 
 ## 3. Technology Stack & Key Dependencies
 
-- **Framework**: Next.js 16 (with Turbopack and React Server Components).
+- **Framework**: Next.js 16 (`next build --webpack`, React Server Components + App Router).
 - **Core Library**: React 19 (`react`, `react-dom`).
 - **Styling**: Tailwind CSS v4 (`@tailwindcss/postcss`, `postcss`, `tw-animate-css`).
-- **Component Primitives**: shadcn/ui (`base-nova` style, Base UI `@base-ui/react`, `cva`, `lucide-react`).
+- **Component Primitives**: shadcn/ui (`base-nova` style, Base UI `@base-ui/react`, `cva`, `lucide-react`), `recharts` v3, `quill` v2, `input-otp`.
 - **Server State & Caching**: `@tanstack/react-query` v5 (`QueryClient`, `useQuery`, `useMutation`).
 - **Schema Validation**: `zod` v4 (`z.object`, `safeParse`, `z.infer`).
-- **Client State**: `zustand` v5 (in-memory auth session cache).
+- **Client State**: `zustand` v5 (in-memory auth session cache) + versioned `localStorage` (`ai-studio-storage.util.ts`, `preferences.util.ts`).
 - **Shared Workspace Library**: `@aayeshol/types` (imported as `workspace:*`).
 
 ---
@@ -186,6 +199,8 @@ Dark mode canvas is configured to solid pitch black **`#000000`** to match high-
 3. **Card Composition**: Always compose structured cards using `Card`, `CardHeader`, `CardTitle`, `CardDescription`, `CardContent`, and `CardFooter`.
 4. **Buttons**: Never create custom styled `<button>` tags when `Button` from `@/components/ui/button` is available.
 5. **Class Merging**: Always merge conditional classes with `cn(...)` from `@/lib/utils`.
+6. **Performance & Platform Status**: Avoid `backdrop-blur-*` utility classes across cards/dialogs for smooth rendering; keep X (Twitter) consistently non-selectable and labeled _Coming Soon_ across AI Studio, Integrations, Assets picker, and Dashboard.
+7. **Error Handling**: Normalize API/network failures with `parseApiError()` from `@/lib/errors` so validation, auth, rate-limit, and upstream errors surface cleanly with `aria-live="polite"`.
 
 ---
 

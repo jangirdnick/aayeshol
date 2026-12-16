@@ -113,8 +113,12 @@ export class AuthController {
   @Public()
   @Post('register')
   @HttpCode(HttpStatus.CREATED)
-  register(@Body() dto: RegisterDto, @Req() req: Request) {
-    return this.authService.register(dto, this.getRequestContext(req));
+  register(
+    @Body() dto: RegisterDto,
+    @Res({ passthrough: true }) res: Response,
+    @Req() req: Request,
+  ) {
+    return this.authService.register(dto, this.getRequestContext(req), res);
   }
 
   /**
@@ -210,8 +214,8 @@ export class AuthController {
   @Public()
   @Post('login')
   @HttpCode(HttpStatus.OK)
-  login(@Body() dto: LoginDto, @Req() req: Request) {
-    return this.authService.login(dto, this.getRequestContext(req));
+  login(@Body() dto: LoginDto, @Res({ passthrough: true }) res: Response, @Req() req: Request) {
+    return this.authService.login(dto, this.getRequestContext(req), res);
   }
 
   /**

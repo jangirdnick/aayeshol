@@ -2,7 +2,14 @@
 
 ## 1. Overview
 
-The `apps/web/modular/dashboard/` domain powers the responsive dashboard shell, overview analytics, 12-month activity heatmap, and the **T8 Platform Report** (`PlatformReportSection.tsx`, live platform-first data — see `apps/api/src/dashboard/doc/dashboard-doc.md`).
+The `apps/web/modular/dashboard/` domain powers the responsive dashboard shell (`DashboardShell.tsx` + `components/sidebar/*`), unified page header (`DashboardPageHeader.tsx`), overview analytics (`DashboardOverviewView.tsx`, `PublishingHeatmapCard.tsx`), and the **T8 Platform Report** (`PlatformReportSection.tsx`, live platform-first data or zero-DB static demo report for demo users — see `apps/api/src/dashboard/doc/dashboard-doc.md`).
+
+### Overview Visualizations (`DashboardOverviewView.tsx` & `PublishingHeatmapCard.tsx`)
+
+- **Recharts Publishing Activity Area Chart**: Multi-status stacked area chart across `DRAFT`, `SCHEDULED`, `PUBLISHING`, `PUBLISHED`, and `FAILED`.
+- **12-Month Activity Heatmap (`PublishingHeatmapCard.tsx`)**: GitHub-style day/hour matrix highlighting peak publishing days and time slots with orange intensity scale (`oklch` / semantic dark & light canvas tokens) and interactive tooltips.
+- **Channel Token Health Bars**: Displays remaining OAuth token validity per connected platform (treating `tokenExpiresAt === null` as permanently `Active` for lifetime demo or non-expiring credentials) so expired/expiring tokens are spotted before scheduling breaks.
+- **Recent Activity & Channel Status**: Live post feed filterable by status with links to AI Studio and Calendar.
 
 ---
 

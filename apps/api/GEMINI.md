@@ -8,11 +8,11 @@ This document extends the root `GEMINI.md` and contains the dedicated backend ar
 
 The backend is a production-grade, containerized NestJS 11 application running on Node.js (ESM `"type": "module"`). Its primary responsibilities include:
 
-- **Authentication & Authorization**: 2-step OTP flow (Registration, Login, Password Reset), short-lived JWT access tokens (8m), HTTP-only cookie refresh tokens (7h), UUIDv4 challenge IDs, and Redis-backed session caching with PostgreSQL fallback.
-- **Social OAuth & Media Integrations**: Multi-platform account linking (LinkedIn, X / Twitter, Meta / Instagram, YouTube + Google Drive via unified Google OAuth) using Passport.js OAuth 2.0 / PKCE, encrypted credential storage (AES-256-GCM), and user profile/avatar synchronization.
-- **AI Content Assistant & AI Studio**: Powered by Vercel AI SDK (`ai` v7), `@ai-sdk/google` (Gemini), and `@ai-sdk/openai` (OpenRouter) — Groq removed, no longer used anywhere in the pipeline executing platform-tailored prompt templates, character constraints, thread generation, and multi-platform syndication modes.
-- **Media Ingestion & Streaming**: Google Drive media provider streaming high-resolution images/videos directly to background workers without overloading memory.
-- **Post Scheduling & Queue Delivery Engine**: Background job processing via Redis and BullMQ, handling retry logic, exponential backoff, rate limits, and failure recovery.
+- **Authentication & Authorization**: 2-step OTP flow (Registration, Login, Password Reset), short-lived JWT access tokens (8m), HTTP-only cookie refresh tokens (7h) with 5h Refresh Token Rotation (RTR) grace period, UUIDv4 challenge IDs, Redis-backed session caching with PostgreSQL fallback, active session revocation, account deletion, and env-gated demo OTP bypass (`DEMO_ACCESS_EMAILS` + `DEMO_ACCESS_PASSWORD` verified against DB).
+- **Social OAuth & Media Integrations**: Multi-platform account linking (LinkedIn, Meta / Instagram, YouTube + Google Drive via unified Google OAuth; **X / Twitter paused as Coming Soon** via `ENABLE_X_INTEGRATION`) using Passport.js OAuth 2.0 strategies, AES-256-GCM encrypted token storage, inline token refresh (`getDecryptedTokens`), and 6h proactive token refresh sweeps.
+- **AI Content Assistant & AI Studio**: Powered by Vercel AI SDK (`ai` v7), `@ai-sdk/google` (Gemini), and `@ai-sdk/openai` (OpenRouter) — Groq removed — supporting 3-priority multi-platform generation (`POST /api/ai-content/generate`) and single-platform post refinement (`POST /api/ai-content/refine`).
+- **Media Ingestion & Streaming**: Google Drive provider (`src/drive`) with ephemeral TTL temp storage (`DriveTempStorageService`) and an HMAC-SHA256 signed media proxy (`/api/posts/media-proxy/:token`) for Meta's Instagram crawler.
+- **Post Scheduling, Retries & Analytics**: BullMQ delayed jobs (`social-publishing`), transactional retry deduplication (updating existing `SocialPost` rows instead of creating duplicates), Instagram single/Carousel/Reel publishing + permalink persistence, post-publish `AnalyticsSyncService`, and live/demo Dashboard Platform Reports (`src/dashboard`).
 - **Transactional Notifications**: Email notifications via Resend alerting authors of publication outcomes and verification codes.
 - **Database & Persistence**: PostgreSQL managed with Prisma 7 ORM via native `@prisma/adapter-pg` driver adapters.
 
@@ -22,12 +22,12 @@ The backend is a production-grade, containerized NestJS 11 application running o
 
 ```text
 apps/api/
-├── prisma/                          # Prisma 7 schema, migrations, prisma7.config.ts
+├── prisma/                          # Prisma 7 schema, migrations, seed-demo.ts
 ├── src/
 │   ├── ai-content/                  # AI Content Generation & AI Studio Engine
 │   │   ├── agents/                  # Multi-Agent Architecture (Split by Execution Priority)
 │   │   │   ├── priority-1/          # Pre-Gen Context: AuxContextAgent
-│   │   │   │   ├── aux.agent.ts     # OpenRouter vision/JSON models (nemotron / gemma-4 fallback)
+│   │   │   │   ├── aux.agent.ts     # OpenRouter FIRST -> SECOND -> Gemini fallback (key-rotated)
 │   │   │   │   └── aux.types.ts     # AuxAgentInput, AuxOutputSchema, AuxOutput, ModelTier
 │   │   │   ├── priority-2/          # Content Generation: Parallel Platform Agents
 │   │   │   │   ├── x.agent.ts       # Twitter/X threads (1-5 tweets, <=280 chars each)
@@ -40,46 +40,59 @@ apps/api/
 │   │   ├── context/                 # CLS-backed Request-Scoped State Management
 │   │   │   ├── ai-context.service.ts# initContext, setPriority1Output, setPriority2Post, etc.
 │   │   │   └── ai-context.types.ts  # AiGenerationContextData, Priority1/2/3Context types
-│   │   ├── dto/                     # AiGenerationPayloadDto (base_content, platforms, tone_dna, language, media_urls, timezone)
-│   │   ├── ingestion/               # Multimodal Content Ingestion Layer
+│   │   ├── doc/                     # ai-content-doc.md & ai-content-api-test-doc.md
+│   │   ├── dto/                     # AiGenerationPayloadDto & RefineContentDto
+│   │   ├── ingestion/               # Multimodal Content Ingestion Layer (Drive + sample text; URL scraping removed)
 │   │   │   ├── content-ingestion.service.ts  # Unified facade: ingestToneDna() + analyzeAttachedMedia()
-│   │   │   ├── url-scraper.service.ts        # Fetches & strips HTML from post/article URLs (6s timeout, og-meta first)
 │   │   │   └── media-vision.service.ts       # Vision analysis: key-pooled OpenRouter (image) / Gemini (video+doc first)
 │   │   ├── prompts/                 # Platform prompt builder functions (*.prompt.ts)
+│   │   │   ├── media-context.util.ts# Attached Drive media + analysis prompt formatting
 │   │   │   ├── system.prompt.ts     # Universal system persona + tone_dna/master_title injection
 │   │   │   ├── x.prompt.ts          # Twitter-specific user prompt builder
 │   │   │   ├── linkedin.prompt.ts   # LinkedIn-specific user prompt builder
 │   │   │   ├── instagram.prompt.ts  # Instagram-specific user prompt builder
 │   │   │   ├── youtube.prompt.ts    # YouTube-specific user prompt builder
 │   │   │   └── templates/           # Raw prompt text templates (*.prompt.txt)
-│   ├── utils/                     # Key pools + provider factories, refusal detection, structured text fallback, error sanitization
 │   │   ├── types/                   # PromptContext, GeneratedPlatformPost, AiGenerationResponse
-│   │   ├── ai-content.controller.ts # /ai-content HTTP endpoints (POST /generate)
+│   │   ├── utils/                   # Key pools + provider factories, refusal detection, structured text fallback, error sanitization
+│   │   ├── ai-content.controller.ts # POST /api/ai-content/generate & POST /api/ai-content/refine
 │   │   ├── ai-content.module.ts     # NestJS AI Content feature module registering all agents
-│   │   └── ai-content.service.ts    # Multi-stage orchestrator (Priority 1 → 2 → 3)
+│   │   └── ai-content.service.ts    # Multi-stage orchestrator (Priority 1 -> 2 -> 3) & refine
 │   ├── auth/                        # 2-Step OTP Authentication & Session Module
 │   │   ├── decorators/              # CurrentUser, Public route decorators
-│   │   ├── dto/                     # Login, Register, VerifyOtp, ForgotPassword DTOs
-│   │   ├── guards/                  # JwtAuthGuard, LocalAuthGuard, RefreshTokenGuard
-│   │   ├── services/                # AuthService, AuthHelperService, TokenService
-│   │   ├── strategies/              # JwtStrategy, RefreshTokenStrategy
-│   │   ├── auth.controller.ts       # Auth REST endpoints
+│   │   ├── doc/                     # auth-doc.md & auth-api-test-doc.md
+│   │   ├── dto/                     # Register, VerifyEmail, Login, VerifyLoginOtp, Forgot/ResetPassword, UpdateProfile, DeleteAccount DTOs
+│   │   ├── guards/                  # Global JwtAuthGuard (Redis session cache + Prisma fallback)
+│   │   ├── helpers/                 # AuthHelperService (OTPs, JWT/RTR sessions, DB transactions)
+│   │   ├── types/                   # AuthenticatedUser, JwtAccessPayload, RequestContext
+│   │   ├── utils/                   # otp.util.ts, regex.util.ts, token.util.ts
+│   │   ├── auth.controller.ts       # Auth, profile, sessions & account deletion REST endpoints
+│   │   ├── auth.service.ts          # Core auth orchestration + DEMO_ACCESS_EMAILS OTP bypass
 │   │   └── auth.module.ts           # Auth module with Redis and Prisma imports
-│   ├── common/                      # Shared filters, interceptors, response contracts
-│   │   ├── decorators/              # Custom param/route decorators
-│   │   ├── filters/                 # Global HttpExceptionFilter
-│   │   ├── interceptors/            # TransformResponseInterceptor
+│   ├── common/                      # Shared filters & response envelopes
+│   │   ├── filters/                 # Global HttpExceptionFilter (HTTP, validation, Prisma P1001/P2002/P2025, Redis, BullMQ)
 │   │   └── response/                # Standard ApiResponse<T> envelopes (successResponse, errorResponse)
+│   ├── dashboard/                   # Live Platform Report analytics + Demo static dataset
+│   │   ├── doc/                     # dashboard-doc.md & dashboard-api-test-doc.md
+│   │   ├── dto/                     # PlatformReportQueryDto
+│   │   ├── dashboard.controller.ts  # GET /api/dashboard/platform-report
+│   │   ├── dashboard.service.ts     # YouTube/Instagram/LinkedIn aggregation (5m Redis cache)
+│   │   ├── demo-platform-report.data.ts # Zero-DB static Platform Report dataset for DEMO_USER_ID
+│   │   └── dashboard.module.ts
 │   ├── drafts/                      # SocialPost DRAFT CRUD & Thread Group Management
-│   │   ├── dto/                     # CreateDraft, UpdateDraft, DraftQuery DTOs
+│   │   ├── doc/                     # drafts-doc.md & drafts-api-test-doc.md
+│   │   ├── dto/                     # CreateDraftDto, UpdateDraftDto, DraftIdParamDto
+│   │   ├── drafts.constants.ts      # Platform mapping constants
 │   │   ├── drafts.controller.ts     # REST endpoints (/api/drafts/*)
-│   │   ├── drafts.service.ts        # Prisma SocialPost (status: DRAFT) persistence
+│   │   ├── drafts.service.ts        # Prisma SocialPost (status: DRAFT) + aiStudioContext persistence
 │   │   └── drafts.module.ts
-│   ├── dashboard/                   # Platform Report analytics (live platform APIs, per-platform breakdowns)
 │   ├── drive/                       # Google Drive Media Browser & Ephemeral TTL Cache
-│   │   ├── dto/                     # DriveFilesQueryDto, DriveFileIdParamDto
-│   │   ├── drive.controller.ts      # GET /api/drive/files, /api/drive/files/:id/preview
-│   │   ├── drive.service.ts         # Drive API v3 listing, ownership checks, TTL temp storage
+│   │   ├── doc/                     # drive-doc.md & drive-api-test-doc.md
+│   │   ├── dto/                     # ListDriveFilesQueryDto, DriveFileParamDto
+│   │   ├── drive-temp-storage.service.ts # TTL temp file lifecycle (DEFAULT_DRIVE_TEMP_TTL_MS = 5m)
+│   │   ├── drive.constants.ts       # DRIVE_FILE_ID_REGEX, DRIVE_MAX_ATTACHMENTS (10), DRIVE_MAX_FILE_SIZE_BYTES (25MB)
+│   │   ├── drive.controller.ts      # GET /api/drive/files, /api/drive/files/:fileId/preview
+│   │   ├── drive.service.ts         # Drive API v3 listing, ownership checks, preview/content streams
 │   │   └── drive.module.ts
 │   ├── generated/                   # Generated Prisma 7 client outputs
 │   │   └── prisma/                  # Type-safe client bindings
@@ -88,32 +101,36 @@ apps/api/
 │   │   │   └── cls.module.ts        # @Global() ClsModule.forRoot() with x-request-id seeding
 │   │   ├── mail/                    # Resend email provider and templates
 │   │   └── redis/                   # IORedis centralized connection and cache service
-│   ├── posts/                       # Live & BullMQ Scheduled Publishing + Calendar Engine
-│   │   ├── dto/                     # PublishPostsDto, CalendarQueryDto, CalendarDayQueryDto
-│   │   ├── publishers/              # Platform adapters (LinkedIn, X/Twitter, Instagram, YouTube)
-│   │   ├── utils/                   # Signed media proxy token, URL media download/page-link guards (url-media.util.ts)
-│   │   ├── posts.controller.ts      # /api/posts/publish, /api/posts/media-proxy/:token, /api/posts/calendar/*
+│   ├── posts/                       # Live & BullMQ Scheduled Publishing, Calendar & Analytics Sync
+│   │   ├── doc/                     # posts-doc.md & posts-api-test-doc.md
+│   │   ├── dto/                     # PublishPostsDto, PostIdParamDto, CalendarOverviewQueryDto, CalendarDayQueryDto, DashboardSummaryQueryDto, UpdatePostDto
+│   │   ├── publishers/              # Platform adapters (LinkedIn, Instagram w/ carousel & signed proxy, YouTube, X paused)
+│   │   ├── utils/                   # rich-text-formatter.util.ts & url-media.util.ts
+│   │   ├── analytics-sync.service.ts# Daily + on-demand post-publish metrics sync
+│   │   ├── posts.constants.ts       # SOCIAL_PUBLISHING_QUEUE, IMMEDIATE_PUBLISH_THRESHOLD_MS
+│   │   ├── posts.controller.ts      # /api/posts/publish, /media-proxy/:token, /calendar/*, /dashboard-summary, /analytics/sync
 │   │   ├── posts.processor.ts       # BullMQ worker executing delayed scheduled posts
-│   │   ├── posts.service.ts         # Immediate & scheduled publishing, calendar aggregations & day pagination
+│   │   ├── posts.service.ts         # Immediate & scheduled publishing, retry claim tx, calendar aggregations
 │   │   └── posts.module.ts          # BullMQ queue registration & publisher wiring
 │   ├── prisma/                      # PrismaService with PostgreSQL adapter pool
-│   ├── social/                      # Social & Media OAuth Integrations, Token Encryption
-│   │   ├── constants/               # OAuth scopes & Redis state keys (YouTube + Google Drive, LinkedIn, X, Instagram)
+│   ├── social/                      # Social & Media OAuth Integrations, Token Encryption & Refresh Sweep
+│   │   ├── constants/               # OAuth scopes, callback URL sanitizer & Redis state keys
 │   │   ├── doc/                     # Architecture & API testing guides (social-doc.md, social-api-test-doc.md)
 │   │   ├── dto/                     # OAuthCallbackQueryDto, SocialAccountIdParamDto
-│   │   ├── guards/                  # Passport Initiate & Callback Guards (youtube, linkedin, x, instagram)
+│   │   ├── guards/                  # Passport Initiate & Callback Guards (X gated by ENABLE_X_INTEGRATION)
 │   │   ├── strategies/              # Passport OAuth2/PKCE Strategies (youtube, linkedin, x, instagram)
-│   │   ├── templates/               # Resend HTML email templates (socialAccountConnectedTemplate)
+│   │   ├── templates/               # Resend HTML email templates (connected + expiry alert)
 │   │   ├── types/                   # OAuthStateData, SocialAuthProfile, ConnectedAccountResponse
 │   │   ├── utils/                   # CryptoUtil (AES-256-GCM token encryption)
+│   │   ├── social-token-refresh.service.ts # 6h proactive YouTube token refresh & expiry alert sweep
 │   │   ├── social.controller.ts     # REST endpoints (/api/social/*)
 │   │   ├── social.service.ts        # Core business logic, Redis state, AES-256 encryption & Resend email
 │   │   └── social.module.ts         # NestJS SocialModule wiring all strategies & guards
 │   ├── app.controller.ts            # Health check controller
 │   ├── app.module.ts                # Root application module orchestrating all domains
 │   ├── app.service.ts               # Base application service
-│   └── main.ts                      # Bootstrap entry point (port 4000, CORS, Cookies, Global Pipes)
-├── test/                            # Vitest e2e and integration tests
+│   └── main.ts                      # Bootstrap entry point (port 3001, /api prefix, HttpExceptionFilter, CORS, Cookies)
+├── test/                            # Vitest e2e and integration tests (+ openrouter-probe.ts)
 ├── nest-cli.json                    # NestJS CLI config with asset copying ("**/*.txt")
 ├── package.json                     # API scripts, dependencies, ESM configuration
 └── tsconfig.json                    # Strict TypeScript configuration
@@ -263,13 +280,13 @@ The ingestion layer is a modular facade used in two stages:
 
 **Ingestion Services:**
 
-| Service                                   | Responsibility                                                                                                                                              |
-| :---------------------------------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `UrlScraperService` / `SocialPageService` | **Coming Soon — removed.** URL ingestion (page scraping, social transcripts, og-image vision) was removed 2026-12-15; Google Drive is the active media path |
-| `MediaVisionService`                      | Vision-language model calls: `analyzeScreenshotTone()` for P1 tone extraction, `analyzeMediaAsset()` for P2 media understanding                             |
-| `ContentIngestionService`                 | Unified facade orchestrating both services                                                                                                                  |
+| Service                   | Responsibility                                                                                                                                      |
+| :------------------------ | :-------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `UrlScraperService`       | **Removed (Coming Soon):** URL scraping/social-page enrichment was removed 2026-12-15; Google Drive + `sample_text` are the active ingestion paths. |
+| `MediaVisionService`      | Vision-language model calls: `analyzeScreenshotTone()` for P1 tone extraction, `analyzeMediaAsset()` for P2 Drive media understanding.              |
+| `ContentIngestionService` | Unified facade coordinating Drive file retrieval, attachment validation, and vision analysis.                                                       |
 
-**URL routing by kind (parity with Drive):** Tone DNA `reference_urls`/array URLs and attached `media_urls` are classified before ingestion — direct **image** files go to vision (downloaded bytes first), direct **video** files (`.mp4/.mov/.webm`) go to Gemini video analysis, **URL ingestion is Coming Soon (removed 2026-12-15):** reference/screenshot/attached URLs are ignored with a warning log; Drive files and sample_text are the active Tone DNA/media paths. Vision models only _describe_ media; P1/P2 text models write the post. Structured-output safety: if a model returns no object (common on free OpenRouter models), the same model is retried in raw-JSON text mode (`utils/structured-fallback.util.ts`) before any key/model switch; refusal outputs are detected (`utils/refusal.util.ts`) and escalate tiers instead of being saved as posts.
+**Active Ingestion & Resilience Guarantees:** Tone DNA `drive_file_ids` and post `drive_file_ids` are validated via `DriveService` and analyzed by `MediaVisionService` (images via OpenRouter vision -> Gemini fallback; videos/PDFs via Gemini first); legacy URL fields are ignored with a warning log. Structured-output safety: if a model returns no object (common on free OpenRouter models), the same model retries in raw-JSON text mode (`utils/structured-fallback.util.ts`) before any key/model switch; refusal outputs are detected (`utils/refusal.util.ts`) and escalate tiers instead of being saved as posts; if every Priority 2 platform fails, `AIContentService` throws `ServiceUnavailableException` (503). Single-platform edits use `POST /api/ai-content/refine` (`RefineContentDto`), skipping P1 and P3.
 
 #### 5. SchedulerAgent — 24/7 Post-Type & Timezone-Aware Scheduling
 
@@ -364,9 +381,24 @@ OPENAI_SECOUND_AI_MODEL='nvidia/nemotron-3.5-super-vl:free'  # P1 tier-2 + P2 ti
 GOOGLE_GENERATIVE_AI_API_KEY_1/2/3='AI...' # Google key pool (numbered first; legacy GOOGLE_GENERATIVE_AI_API_KEY still honored)
 GOOGLE_AI_MODEL='gemini-3.5-flash-lite'  # P2 primary + P1 final fallback + Vision video/doc primary
 
+# Server & Crypto
+API_PORT='3001'
+FRONTEND_URL='http://localhost:3000'
+API_PUBLIC_URL='https://api.example.com'   # Public HTTPS URL for Meta Instagram media proxy
+ENCRYPTION_KEY='<32+ char secret>'        # AES-256-GCM OAuth token vault
+DRIVE_TEMP_TTL_MS='300000'
+
 # Auth & Session
 JWT_SECRET='...'
-JWT_REFRESH_SECRET='...'
+JWT_ACCESS_SECRET='...'
+DEMO_ACCESS_EMAILS=''                      # Optional allowlist bypassing OTP while checking DB
+DEMO_ACCESS_PASSWORD=''
+DEMO_USER_ID='cmxpt6eko000202p2j6v33slf'
+
+# Social OAuth & Feature Gates
+ENABLE_X_INTEGRATION='false'               # Keep false while X is Coming Soon
+LINKEDIN_API_VERSION='202611'
+# LINKEDIN_EXTRA_SCOPES='r_1st_connections_size'  # Enable in LinkedIn portal first
 
 # Database
 DATABASE_URL='postgresql://...'
