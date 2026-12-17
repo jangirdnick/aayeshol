@@ -115,3 +115,6 @@ PROJECT_TASKS.md
 .vercel
 .env*
 report
+.claude
+.agents/skills/resume-ats-optimizer
+.agents/skills/tech-resume-optimizer
