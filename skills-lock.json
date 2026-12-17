@@ -1,0 +1,19 @@
+{
+  "skills": {
+    "resume-ats-optimizer": {
+      "commit": "74ae19e7c62b0516d1c298328e5544976c12da5d",
+      "computedHash": "2f5a3267a0a7c1e63ebf22575e46556992ec821ead006f85122fa2c0960aa3e7",
+      "skillPath": "skills/resume-ats-optimizer/SKILL.md",
+      "source": "Paramchoudhary/ResumeSkills",
+      "sourceType": "github"
+    },
+    "tech-resume-optimizer": {
+      "commit": "74ae19e7c62b0516d1c298328e5544976c12da5d",
+      "computedHash": "b629fc5487680f1abfeb0721d3ccc34b0784470a2fa941313795fc94a76723cd",
+      "skillPath": "skills/tech-resume-optimizer/SKILL.md",
+      "source": "Paramchoudhary/ResumeSkills",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}
